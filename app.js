@@ -54,7 +54,8 @@ async function logout() { await sb.auth.signOut(); myId = null; db = {users: [],
 
 // ===== Accueil =====
 function about() {
-  $("#app").innerHTML = `<p><a href="#profile">← Retour au profil</a></p>` + welcomeHtml();
+  $("#app").innerHTML = `<p><a href="#profile">← Retour au profil</a></p>` + welcomeHtml() +
+    `<p style="text-align:center;margin-top:20px"><button onclick="showGuide(0)">📖 Revoir le guide</button></p>`;
 }
 function home() {
   $("#app").innerHTML = welcomeHtml() + `
@@ -160,7 +161,7 @@ async function doSignup() {
   if (!data.session) return $("#app").innerHTML = `<div class="card"><h1>Vérifie tes mails</h1>
     <p class="mut">Un lien de confirmation a été envoyé à ${esc(em)}. Clique dessus puis connecte-toi : ton profil sera créé automatiquement.</p>
     <button onclick="go('login')">Se connecter</button></div>`;
-  await ensureProfile(data.user); go("team");
+  await ensureProfile(data.user); go("team"); setTimeout(maybeGuide, 600);
 }
 function login() {
   $("#app").innerHTML = `<div class="card" style="max-width:440px;margin:auto"><h1>Connexion</h1>
@@ -173,7 +174,7 @@ async function doLogin() {
   if (error) return $("#er").textContent = "Email ou mot de passe incorrect.";
   await ensureProfile(data.user);
   if (!me()) return $("#er").textContent = "Aucun profil trouvé pour ce compte : passe d'abord le test.";
-  go("team");
+  go("team"); setTimeout(maybeGuide, 600);
 }
 
 // ===== Équipe =====
@@ -185,7 +186,7 @@ function team() {
     <table><tr><th>Joueur</th><th>Poste</th><th>Secondaires</th><th>Matchs joués</th>${nm ? `<th>Prochain match</th>` : ""}</tr>
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
-      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
+      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td class="mut">${played(u.id)} match(s)</td>
       ${nm ? `<td>${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut " + w.pos : "") : '<span class="mut">pas inscrit</span>'}</td>` : ""}</tr>`;
     }).join("")}</table>
@@ -741,7 +742,24 @@ function player(id) {
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
       <p class="mut" style="margin:4px 0 0">${played(id)} match(s) joué(s)${nm ? ` · Prochain match : ${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut jouer " + POS[w.pos] : "") : "pas inscrit"}` : ""}</p></div></div>
     ${profileHtml(u)}</div>
-    ${statsHtml(id)}`;
+    ${statsHtml(id)}
+    ${me()?.is_admin ? `<div class="card admin"><h2>🛡️ Administration</h2>
+      <p class="mut">${u.is_admin ? "Ce membre est administrateur." : "Membre classique."}</p>
+      <div class="row"><button class="ghost" onclick="adminAct('set_admin','${id}',${!u.is_admin})">${u.is_admin ? "Retirer le rôle admin" : "🛡️ Nommer administrateur"}</button>
+      <button class="ghost danger" onclick="removeMember('${id}')">🗑️ Retirer ce membre</button></div></div>` : ""}`;
+}
+// ===== Administration =====
+async function adminAct(action, id, value) {
+  const {data, error} = await sb.functions.invoke("admin", {body: {action, user_id: id, value}});
+  if (error || data?.error) { alert("Erreur : " + (data?.error || error.message)); return false; }
+  await loadAll(); return true;
+}
+async function removeMember(id) {
+  const u = db.users.find(x => x.id === id);
+  const typed = prompt(`Retirer ${u.name} de l'équipe ?\n\nSon compte, son profil, ses inscriptions et ses photos de profil seront supprimés définitivement. Les matchs qu'il organisait te seront transférés.\n\nTape son prénom pour confirmer :`);
+  if (typed === null) return;
+  if (typed.trim().toLowerCase() !== u.name.trim().toLowerCase()) return alert("Le prénom ne correspond pas, rien n'a été supprimé.");
+  if (await adminAct("remove_member", id)) { alert(`${u.name} a été retiré de l'équipe.`); go("team"); }
 }
 let numPickOpen = false;
 async function setNumber(n) {
@@ -812,7 +830,7 @@ async function notifCard() {
 }
 // petit bandeau d'invitation (une fois connecté, si pas encore activé)
 async function notifBanner() {
-  if (!myId || localStorage.getItem("fcv_nonotif") || document.querySelector(".notif-banner") || await pushState() !== "off") return;
+  if (!myId || document.querySelector(".modal.guide") || localStorage.getItem("fcv_nonotif") || document.querySelector(".notif-banner") || await pushState() !== "off") return;
   const d = document.createElement("div"); d.className = "install notif-banner";
   d.innerHTML = `<span style="font-size:30px">🔔</span><div><b>Active les notifications</b><br><span class="mut">Pour ne rater aucun match.</span></div>
     <button class="small" onclick="enablePush()">Activer</button><button class="small ghost" onclick="localStorage.setItem('fcv_nonotif',1);this.parentNode.remove()">✕</button>`;
@@ -821,6 +839,34 @@ async function notifBanner() {
 async function notifyTeams(id) {
   const {data, error} = await sb.functions.invoke("notify", {body: {type: "teams", match_id: id}});
   alert(error ? "Erreur : " + error.message : `📣 Prévenu ! (${data.sent} notification(s) envoyée(s))`);
+}
+
+// ===== Guide de première connexion =====
+const GUIDE = [
+  ["👋", "Bienvenue dans l'équipe !", "Ton profil est prêt : ton poste, tes postes secondaires et ton style de jeu. Dans <b>Profil</b>, ajoute une photo et choisis ton numéro."],
+  ["⚽", "Rejoindre un match", "Dans <b>Matchs</b>, ouvre un match et appuie sur <b>Rejoindre</b>. Tu peux dire à quel poste tu veux jouer, ramener des invités, ou prévenir si tu es en retard."],
+  ["🤝", "Les équipes", "Dès qu'il y a au moins 10 joueurs, l'organisateur fait les équipes en un clic : elles font tourner les postes et répartissent les profils. Après le match, votez pour le geste de la soirée !"],
+  ["🔔", "Les notifications", "Pour être prévenu d'un nouveau match, du rappel la veille et des équipes prêtes.", "notif"],
+  ["📱", "L'appli sur ton téléphone", "Installe-la sur ton écran d'accueil pour l'ouvrir en un clic, comme une vraie appli.", "install"],
+];
+function showGuide(i = 0) {
+  document.querySelector(".modal.guide")?.remove();
+  const [ico, title, txt, extra] = GUIDE[i], last = i === GUIDE.length - 1;
+  const d = document.createElement("div"); d.className = "modal guide";
+  d.innerHTML = `<div class="card"><div class="g-ico">${ico}</div><h2>${title}</h2><p>${txt}</p>
+    ${extra === "notif" ? `<p><button class="small" onclick="enablePush().then(()=>showGuide(${i + 1}))">🔔 Activer les notifications</button></p>` : ""}
+    ${extra === "install" ? (isStandalone() ? "<p>✅ Déjà installée !</p>" : installEvt ? `<p><button class="small" onclick="doInstall()">📲 Installer</button></p>`
+      : isIOS() ? "<p class='mut'>Sur iPhone : <b>Partager</b> ⎋ puis <b>« Sur l'écran d'accueil »</b>.</p>" : "<p class='mut'>Utilise le menu du navigateur : « Installer l'application ».</p>") : ""}
+    <div class="dots">${GUIDE.map((_, k) => `<span class="${k === i ? "on" : ""}"></span>`).join("")}</div>
+    <div class="row" style="justify-content:center">${i ? `<button class="ghost" onclick="showGuide(${i - 1})">←</button>` : ""}
+      <button onclick="${last ? "endGuide()" : `showGuide(${i + 1})`}">${last ? "C'est parti ! ⚽" : "Suivant →"}</button></div>
+    ${last ? "" : `<p style="margin:10px 0 0"><a href="#" class="mut" onclick="endGuide();return false">Passer le guide</a></p>`}</div>`;
+  document.body.appendChild(d);
+}
+function endGuide() { localStorage.setItem("fcv_guide_" + myId, 1); document.querySelector(".modal.guide")?.remove(); }
+function maybeGuide() {
+  if (myId && !localStorage.getItem("fcv_guide_" + myId)) { document.querySelector(".notif-banner")?.remove(); showGuide(0); return true; }
+  return false;
 }
 
 // ===== Installer comme une appli =====
@@ -847,5 +893,5 @@ setTimeout(showInstall, 1500);
   const {data} = await sb.auth.getSession();
   if (data.session) await ensureProfile(data.session.user);
   render();
-  setTimeout(notifBanner, 2500);
+  setTimeout(() => maybeGuide() || notifBanner(), 1500);
 })();

@@ -193,3 +193,11 @@ button.danger{border-color:var(--bad);color:var(--bad)}
 .welcome p{margin:0;font-size:16px;line-height:1.5}
 .feats{margin-bottom:0}
 @media(max-width:700px){.welcome{flex-direction:column;text-align:center}.welcome .logo{width:90px}.feats{grid-template-columns:1fr 1fr;gap:10px}.feat{padding:14px}}
+.guide .card{max-width:420px;text-align:center}
+.guide .g-ico{font-size:56px;line-height:1;margin-bottom:8px;animation:float 3s ease-in-out infinite}
+.guide p{line-height:1.5}
+.dots{display:flex;justify-content:center;gap:6px;margin:14px 0}
+.dots span{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.dots span.on{background:var(--acc2);width:22px;border-radius:8px}
+.card.admin{border-color:var(--acc)}
+@media(max-width:700px){.guide .row{flex-direction:row;justify-content:center}.guide .row > *{width:auto !important}}

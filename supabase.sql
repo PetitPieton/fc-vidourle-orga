@@ -216,3 +216,13 @@ grant select, insert, update, delete on votes to authenticated;
 -- Mise à jour : retard de dernière minute
 -- =====================================================================
 alter table wishes add column if not exists late int;
+
+-- =====================================================================
+-- Mise à jour : administrateurs
+-- =====================================================================
+alter table profiles add column if not exists is_admin boolean not null default false;
+-- un membre ne peut modifier que ces colonnes de son profil (pas is_admin)
+revoke update on profiles from authenticated;
+grant update (name, main, secondary, traits, number, avatar) on profiles to authenticated;
+-- le tout premier inscrit devient admin
+update profiles set is_admin = true where id = (select id from profiles order by created_at limit 1);
