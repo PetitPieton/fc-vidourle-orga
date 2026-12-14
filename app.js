@@ -21,7 +21,7 @@ async function ensureProfile(user) {
   }
 }
 const saveSlots = async m => fail((await sb.from("matches").update({slots: m.slots}).eq("id", m.id)).error);
-const saveProfile = async u => fail((await sb.from("profiles").update({main: u.main, secondary: u.secondary, traits: u.traits}).eq("id", u.id)).error);
+const saveProfile = async u => fail((await sb.from("profiles").update({main: u.main, secondary: u.secondary, traits: u.traits, number: u.number ?? null, avatar: u.avatar ?? null}).eq("id", u.id)).error);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -52,7 +52,7 @@ async function logout() { await sb.auth.signOut(); myId = null; db = {users: [],
 
 // ===== Accueil =====
 function home() {
-  $("#app").innerHTML = `<div class="card hero"><div class="ball">⚽</div>
+  $("#app").innerHTML = `<div class="card hero"><img class="logo" src="logo.svg?v=5" alt="FC Vidourle">
     <h1>Trouve <em>ton</em> poste</h1>
     <p class="mut">${QUIZ.length + SKILLS.length} petites mises en situation, à l'instinct. Pas de note, pas de classement : juste là où tu prends le plus de plaisir sur le terrain.</p>
     <button onclick="startQuiz()">C'est parti !</button> <button class="ghost" onclick="go('login')">J'ai déjà un compte</button></div>
@@ -170,7 +170,7 @@ function team() {
     <table><tr><th>Joueur</th><th>Poste</th><th>Secondaires</th><th>Matchs joués</th>${nm ? `<th>Prochain match</th>` : ""}</tr>
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
-      return `<tr><td><b>${esc(u.name)}</b></td><td><span class="tag main">${u.main}</span></td>
+      return `<tr><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td>${played(u.id)}</td>
       ${nm ? `<td>${!w ? '<span class="mut">pas répondu</span>' : w.dispo ? "✅ " + (w.pos ? "veut " + w.pos : "") : "❌ absent"}</td>` : ""}</tr>`;
     }).join("")}</table>
@@ -236,7 +236,9 @@ function pitchHtml(m, L, team) {
   return `<div class="card"><h3 style="text-align:center">Équipe ${team}</h3><div class="pitch">${L.map(([pos, x, y, t], i) => {
     if (t !== team) return "";
     const u = db.users.find(z => z.id === m.slots[i]);
-    return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "f" + fit(u, pos, m) : ""}" onclick="pick('${m.id}',${i})">${pos}</div>
+    const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>`;
+    return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
+      ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} onclick="pick('${m.id}',${i})">${inner}</div>
       <div class="nm">${u ? esc(u.name) : "—"}</div></div>`;
   }).join("")}</div></div>`;
 }
@@ -273,7 +275,7 @@ function pick(id, i) {
   const lbl = {3: "🟢", 2: "🟡", 1: "🔴"};
   $("#picker").innerHTML = `<h3>Équipe ${L[i][3]} · ${POS[pos]}</h3><table>${c.map(({u, f, p}) => {
     const at = m.slots.indexOf(u.id);
-    return `<tr><td>${lbl[f]} <b>${esc(u.name)}</b><br><span class="mut">${u.main} · ${u.secondary.join(", ")}${m.wishes?.[u.id]?.pos ? " · veut " + m.wishes[u.id].pos : ""}</span></td>
+    return `<tr><td>${lbl[f]} ${avHtml(u)} <b>${esc(u.name)}</b>${u.number ? ` <span class="num">${u.number}</span>` : ""}<br><span class="mut">${u.main} · ${u.secondary.join(", ")}${m.wishes?.[u.id]?.pos ? " · veut " + m.wishes[u.id].pos : ""}</span></td>
     <td class="mut">${p} fois à ce poste${at >= 0 ? `<br>placé ${L[at][0]} (${L[at][3]})` : ""}</td>
     <td><button class="small" onclick="setSlot('${id}',${i},'${u.id}')">Placer</button></td></tr>`;
   }).join("")}</table><button class="ghost small" onclick="setSlot('${id}',${i},'')">Laisser vide</button>`;
@@ -304,14 +306,47 @@ async function clearCompo(id) { const m = db.matches.find(x => x.id === id); m.s
 async function delMatch(id) { if (confirm("Supprimer ce match ?")) { fail((await sb.from("matches").delete().eq("id", id)).error); go("compos"); } }
 
 // ===== Mon profil =====
+// numéros conseillés selon le poste
+const NUMS = {GB:[1,16,30],DC:[4,5,15],DD:[2,12],DG:[3,13],MDC:[6,18],MC:[8,14],MOC:[10,20],AD:[7,17],AG:[11,21],BU:[9,19]};
+function avHtml(u, cls = "") {
+  return u.avatar ? `<img class="av ${cls}" src="${u.avatar}" alt="">` : `<span class="av ${cls}">${esc(u.name[0].toUpperCase())}</span>`;
+}
 function profile() {
   const u = me();
-  $("#app").innerHTML = `<div class="card"><h1>${esc(u.name)}</h1>${profileHtml(u)}
-    <p class="mut" style="margin-top:18px">Tu peux ajouter/retirer des postes secondaires (utile pour la rotation) :</p>
-    <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:12px;align-items:center">
+  const rec = new Set([u.main, ...u.secondary].flatMap(p => NUMS[p] || []));
+  const taken = new Map(db.users.filter(x => x.id !== u.id && x.number).map(x => [x.number, x.name]));
+  $("#app").innerHTML = `<div class="card"><div class="prof-head">
+      <label style="cursor:pointer;position:relative">${avHtml(u, "big")}
+        <input type="file" accept="image/*" style="display:none" onchange="setAvatar(this.files[0])">
+        <span class="tag" style="position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);white-space:nowrap">📷 Photo</span></label>
+      <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
+      <p class="mut" style="margin:4px 0 0">Clique sur la photo pour la changer${u.avatar ? ` · <a href="#" onclick="setAvatarData(null);return false">retirer</a>` : ""}</p></div></div>
+    ${profileHtml(u)}</div>
+    <div class="card"><h2>🎽 Mon numéro</h2>
+    <p class="mut">Les numéros entourés en jaune collent à tes postes. Ceux barrés sont déjà pris.</p>
+    <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
+      ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div></div>
+    <div class="card"><h2>🔁 Mes postes secondaires</h2><p class="mut">Utile pour faire tourner les équipes :</p>
+    <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
     <p style="margin-top:16px"><button class="ghost" onclick="retake()">Repasser le test</button></p></div>`;
 }
+async function setNumber(n) {
+  const u = me(); u.number = u.number === n ? null : n; await saveProfile(u); profile();
+}
+// photo recadrée en carré 200 px, stockée directement avec le profil
+function setAvatar(file) {
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"), S = 200, m = Math.min(img.width, img.height);
+    c.width = c.height = S;
+    c.getContext("2d").drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, S, S);
+    URL.revokeObjectURL(img.src); setAvatarData(c.toDataURL("image/jpeg", 0.82));
+  };
+  img.src = URL.createObjectURL(file);
+}
+async function setAvatarData(d) { const u = me(); u.avatar = d; await saveProfile(u); profile(); }
 function toggleSec(p, on) {
   const u = me(); u.secondary = on ? [...new Set([...u.secondary, p])] : u.secondary.filter(x => x !== p); saveProfile(u);
 }

@@ -51,3 +51,7 @@ create policy "matchs delete" on matches for delete to authenticated using (true
 grant select, insert, update on profiles to authenticated;
 grant select, insert, update, delete on matches to authenticated;
 grant select, insert, update on wishes to authenticated;
+
+-- Mise à jour : numéro de maillot + photo de profil
+alter table profiles add column if not exists number int;
+alter table profiles add column if not exists avatar text;
