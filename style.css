@@ -165,3 +165,8 @@ nav .ni{display:none}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,select{-webkit-user-select:text;user-select:text}
 nav a,button,.dot,tr[onclick],.brand,label{touch-action:manipulation}
+.tag.guest{border-style:dashed;border-color:var(--acc)}
+.slot .dot .gst{position:absolute;left:-8px;top:-6px;font-size:14px}
+.modal .card{max-height:90vh;overflow-y:auto}
+.guest-row{margin-bottom:6px}.guest-row input,.guest-row select{margin:0}
+@media(min-width:701px){.guest-row input{flex:1}.guest-row select{width:auto}}

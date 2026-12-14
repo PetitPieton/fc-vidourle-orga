@@ -1,11 +1,12 @@
 // ===== Données partagées (Supabase) =====
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-let db = {users: [], matches: []}, myId = null;
+let db = {users: [], matches: [], guests: []}, myId = null;
 const me = () => db.users.find(u => u.id === myId);
 const fail = e => { if (e) { alert("Erreur : " + e.message); throw e; } };
 async function loadAll() {
-  const [p, m, w] = await Promise.all([sb.from("profiles").select("*").order("name"), sb.from("matches").select("*"), sb.from("wishes").select("*")]);
+  const [p, m, w, g] = await Promise.all([sb.from("profiles").select("*").order("name"), sb.from("matches").select("*"), sb.from("wishes").select("*"), sb.from("guests").select("*").order("created_at")]);
   fail(p.error || m.error || w.error);
+  db.guests = g.error ? [] : g.data;
   db.users = p.data;
   db.matches = m.data.map(x => ({...x, slots: x.slots.map(s => s || null), wishes: {}}));
   w.data.forEach(x => { const mm = db.matches.find(y => y.id === x.match_id); if (mm) mm.wishes[x.user_id] = {dispo: x.dispo, pos: x.pos}; });
@@ -203,7 +204,13 @@ const posCount = (id, pos) => db.matches.filter(m => m.date < today()).reduce((n
 const isManager = m => m.created_by === myId || (m.deputies || []).includes(myId);
 const joined = (u, m) => m.wishes?.[u.id]?.dispo === true;
 const available = joined;
-const nameOf = id => esc(db.users.find(u => u.id === id)?.name || "?");
+// Invités : profil temporaire, seulement pour un match
+const asPerson = g => ({id: g.id, name: g.name, main: g.pos || "MC", secondary: [], traits: {}, guest: true, invited_by: g.invited_by});
+const guestsOf = m => (db.guests || []).filter(g => g.match_id === m.id).map(asPerson);
+const person = id => db.users.find(u => u.id === id) || (db.guests || []).filter(g => g.id === id).map(asPerson)[0];
+// tous ceux qui jouent ce match : membres inscrits + invités
+const people = m => [...db.users.filter(u => joined(u, m)), ...guestsOf(m)];
+const nameOf = id => esc(person(id)?.name || "?");
 function compos() {
   const list = [...db.matches].sort((a, b) => b.date.localeCompare(a.date));
   const others = db.users.filter(u => u.id !== myId);
@@ -214,7 +221,7 @@ function compos() {
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
     <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
     <div class="card"><h1>📅 Matchs</h1>${list.length ? `<table>${list.map(m => { slotsOf(m);
-      const n = db.users.filter(u => joined(u, m)).length;
+      const n = people(m).length;
       return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}</b><br><span class="mut">${esc(m.opp)}</span></td><td>${m.formation}</td>
       <td>👥 ${n} inscrit(s)</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
 }
@@ -236,8 +243,8 @@ function fit(u, pos, m) {
 function pitchHtml(m, L, team, edit) {
   return `<div class="card"><h3 style="text-align:center">Équipe ${team}</h3><div class="pitch${L.length > 22 ? " dense" : ""}">${L.map(([pos, x, y, t], i) => {
     if (t !== team) return "";
-    const u = db.users.find(z => z.id === m.slots[i]);
-    const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>`;
+    const u = person(m.slots[i]);
+    const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>${u.guest ? '<span class="gst">👋</span>' : ""}`;
     return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
       ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
       <div class="nm">${u ? esc(u.name) : "—"}</div></div>`;
@@ -245,23 +252,51 @@ function pitchHtml(m, L, team, edit) {
 }
 // Page "avant de rejoindre"
 function lobby(m) {
-  const n = db.users.filter(u => joined(u, m));
+  const n = people(m);
   $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p><div class="card hero">
     <h1>${fmtDate(m.date)}</h1><p class="mut">${esc(m.opp)} · ${m.formation} · 👥 ${n.length} inscrit(s)</p>
     <p>${n.map(u => avHtml(u)).join(" ") || '<span class="mut">Personne pour l\'instant, lance-toi !</span>'}</p>
     <button onclick="askJoin('${m.id}')">🙋 Rejoindre le match</button></div>`;
 }
-function askJoin(id) {
+const guestRow = () => `<div class="row guest-row"><input placeholder="Prénom de l'invité" class="g-name">
+  <select class="g-pos"><option value="">Poste : peu importe</option>${Object.entries(POS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+  <button class="small ghost" onclick="this.parentNode.remove()">✕</button></div>`;
+function guestModal(id, title, sub, okLabel, onOk) {
   const d = document.createElement("div");
   d.className = "modal";
-  d.innerHTML = `<div class="card"><h2>Tu es vraiment sûr de venir ?</h2><p class="mut">Les autres comptent sur toi pour faire les équipes 😉</p>
-    <div class="row" style="justify-content:center"><button onclick="this.closest('.modal').remove();joinMatch('${id}',true)">Oui, je viens !</button>
+  d.innerHTML = `<div class="card"><h2>${title}</h2><p class="mut">${sub}</p>
+    <div style="text-align:left;margin:14px 0"><b>👋 Tu viens avec des invités ?</b>
+      <p class="mut" style="margin:4px 0 8px;font-size:13px">Des personnes qui ne viennent pas d'habitude : juste leur prénom, leur profil ne sert que pour ce match.</p>
+      <div class="guests"></div><button class="small ghost" onclick="this.previousElementSibling.insertAdjacentHTML('beforeend', guestRow())">+ Ajouter un invité</button></div>
+    <div class="row" style="justify-content:center"><button class="ok">${okLabel}</button>
     <button class="ghost" onclick="this.closest('.modal').remove()">Non</button></div></div>`;
+  d.querySelector(".ok").onclick = async () => {
+    const gs = [...d.querySelectorAll(".guest-row")].map(r => ({name: r.querySelector(".g-name").value.trim(), pos: r.querySelector(".g-pos").value})).filter(g => g.name);
+    d.remove(); await onOk(gs);
+  };
   document.body.appendChild(d);
 }
-async function joinMatch(id, yes) {
+function askJoin(id) {
+  guestModal(id, "Tu es vraiment sûr de venir ?", "Les autres comptent sur toi pour faire les équipes 😉", "Oui, je viens !", gs => joinMatch(id, true, gs));
+}
+function askGuests(id) {
+  guestModal(id, "Ajouter des invités", "Ils seront comptés dans l'effectif de ce match.", "Ajouter", gs => addGuests(id, gs));
+}
+async function addGuests(id, gs, refresh = true) {
+  if (gs.length) fail((await sb.from("guests").insert(gs.map(g => ({match_id: id, invited_by: myId, name: g.name.slice(0, 40), pos: g.pos})))).error);
+  if (refresh) { await loadAll(); compo(id); }
+}
+async function delGuest(mid, gid) {
+  if (!confirm("Retirer cet invité du match ?")) return;
+  const m = db.matches.find(x => x.id === mid), i = m.slots.indexOf(gid);
+  fail((await sb.from("guests").delete().eq("id", gid)).error);
+  if (i >= 0 && isManager(m)) { m.slots[i] = null; await saveSlots(m); }
+  await loadAll(); compo(mid);
+}
+async function joinMatch(id, yes, guests = []) {
   const m = db.matches.find(x => x.id === id);
   fail((await sb.from("wishes").upsert({match_id: id, user_id: myId, dispo: yes, pos: m.wishes?.[myId]?.pos || ""})).error);
+  if (yes && guests.length) await addGuests(id, guests, false);
   if (!yes) { // se désinscrire : on le retire aussi des équipes s'il y était
     const i = m.slots.indexOf(myId);
     if (i >= 0 && isManager(m)) { m.slots[i] = null; await saveSlots(m); }
@@ -280,7 +315,7 @@ function compo(id) {
   const u = me();
   if (!joined(u, m) && !isManager(m)) return lobby(m);
   const L = slotsOf(m), mgr = isManager(m);
-  const players = db.users.filter(x => joined(x, m));
+  const players = people(m);
   const enough = players.length >= MIN_PLAYERS, edit = mgr && enough;
   const used = new Set(m.slots.filter(Boolean));
   const bench = players.filter(x => !used.has(x.id));
@@ -309,7 +344,9 @@ function compo(id) {
       <label class="btn small" style="color:#3a1a10;padding:7px 14px;font-size:13px">+ Ajouter des photos<input type="file" accept="image/*" multiple style="display:none" onchange="uploadPhotos('${id}',this.files)"></label></div>
       <div class="gallery" id="gal-${id}"><span class="mut">Chargement…</span></div></div>
     <div class="grid2"><div class="card" id="picker"><p class="mut">${edit ? "Clique sur un poste du terrain pour choisir un joueur." : mgr ? "Les équipes pourront être faites quand il y aura assez d'inscrits." : "Seuls l'organisateur et ses suppléants peuvent faire les équipes."}</p></div>
-    <div class="card"><h3>👥 Inscrits (${players.length})</h3>${players.map(x => `<span class="tag">${esc(x.name)} · ${x.main}${m.wishes[x.id].pos ? " → veut " + m.wishes[x.id].pos : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}</span>`).join("") || '<span class="mut">—</span>'}</div></div>`;
+    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">👥 Inscrits (${players.length})</h3>
+      ${joined(u, m) ? `<button class="small ghost" onclick="askGuests('${id}')">+ Ajouter des invités</button>` : ""}</div>
+      <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
   loadGallery(id);
 }
 async function setFormat(id, f) {
@@ -329,7 +366,7 @@ async function setDeputy(id, k, uid) {
 }
 function pick(id, i) {
   const m = db.matches.find(x => x.id === id), L = slotsOf(m), pos = L[i][0];
-  const c = db.users.filter(u => available(u, m)).map(u => ({u, f: fit(u, pos, m), p: posCount(u.id, pos)}))
+  const c = people(m).map(u => ({u, f: fit(u, pos, m), p: posCount(u.id, pos)}))
     .sort((a, b) => b.f - a.f || a.p - b.p);
   const lbl = {3: "🟢", 2: "🟡", 1: "🔴"};
   $("#picker").innerHTML = `<h3>Équipe ${L[i][3]} · ${POS[pos]}</h3><table>${c.map(({u, f, p}) => {
@@ -347,7 +384,7 @@ async function setSlot(id, i, userId) {
 }
 async function autoCompo(id) {
   const m = db.matches.find(x => x.id === id), L = slotsOf(m);
-  const players = shuffle(db.users.filter(u => available(u, m)));
+  const players = shuffle(people(m));
   if (players.length < MIN_PLAYERS) return;
   // score : poste voulu / prédilection / secondaire, malus si déjà beaucoup joué à ce poste (rotation), aléa pour varier
   const pairs = [];
@@ -421,7 +458,7 @@ function photos() {
 
 // ===== Équilibrage : répartir les profils de jeu entre A et B =====
 // On échange des joueurs placés au même poste dans les deux équipes (le poste reste bon), pour équilibrer les traits.
-const traitsOf = id => Object.entries(db.users.find(u => u.id === id)?.traits || {}).filter(([k]) => k !== "Pied fort").map(([k, v]) => k + ":" + v);
+const traitsOf = id => Object.entries(person(id)?.traits || {}).filter(([k]) => k !== "Pied fort").map(([k, v]) => k + ":" + v);
 function imbalance(slots, n) {
   const c = {};
   slots.forEach((id, i) => id && traitsOf(id).forEach(t => c[t] = (c[t] || 0) + (i < n ? 1 : -1)));
@@ -446,7 +483,7 @@ function teamTraits(m, team) {
   const L = layout(m), c = {};
   m.slots.forEach((id, i) => {
     if (!id || L[i]?.[3] !== team) return;
-    const t = db.users.find(u => u.id === id)?.traits || {};
+    const t = person(id)?.traits || {};
     for (const [k, v] of Object.entries(KEY_TRAITS)) if (t[k] === v) c[v] = (c[v] || 0) + 1;
   });
   return Object.keys(TRAIT_ICO).map(v => `<span class="tag" title="${v}">${TRAIT_ICO[v]} ${c[v] || 0}</span>`).join("");

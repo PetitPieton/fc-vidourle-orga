@@ -25,7 +25,8 @@ async function matchInfo(id: string) {
   const { data: m } = await db.from("matches").select("*").eq("id", id).single();
   const { data: w } = await db.from("wishes").select("user_id").eq("match_id", id).eq("dispo", true);
   const { data: users } = await db.from("profiles").select("id");
-  return { m, joined: (w || []).map((x) => x.user_id), all: (users || []).map((x) => x.id) };
+  const { count } = await db.from("guests").select("id", { count: "exact", head: true }).eq("match_id", id);
+  return { m, joined: (w || []).map((x) => x.user_id), all: (users || []).map((x) => x.id), guests: count || 0 };
 }
 
 Deno.serve(async (req) => {
@@ -45,20 +46,21 @@ Deno.serve(async (req) => {
     const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
     const { data: ms } = await db.from("matches").select("id").eq("date", tomorrow);
     for (const { id } of ms || []) {
-      const { m, joined, all } = await matchInfo(id);
+      const { m, joined, all, guests } = await matchInfo(id);
+      const total = joined.length + guests;
       const url = SITE + "#compo/" + id;
       sent += await send(joined, "⏰ Match demain !", `${m.formation}${m.opp ? " · " + m.opp : ""}. Prépare tes crampons 👟`, url);
-      if (joined.length < MIN_PLAYERS)
-        sent += await send(all.filter((u) => !joined.includes(u)), "🙏 Il manque du monde pour demain", `Encore ${MIN_PLAYERS - joined.length} joueur(s) pour pouvoir jouer. Tu viens ?`, url);
+      if (total < MIN_PLAYERS)
+        sent += await send(all.filter((u) => !joined.includes(u)), "🙏 Il manque du monde pour demain", `Encore ${MIN_PLAYERS - total} joueur(s) pour pouvoir jouer. Tu viens ?`, url);
     }
   } else {
-    const { m, joined, all } = await matchInfo(p.match_id);
+    const { m, joined, all, guests } = await matchInfo(p.match_id);
     if (!m) return new Response("match introuvable", { status: 404, headers: cors });
     const url = SITE + "#compo/" + m.id;
     if (p.type === "new_match")
       sent = await send(all.filter((u) => u !== m.created_by), "⚽ Nouveau match !", `${fmtDate(m.date)} · ${m.formation}. Rejoins-le dans l'appli !`, url);
     if (p.type === "format_grow")
-      sent = await send(joined, "📈 Le match grandit !", `On est ${joined.length} : ça passe en ${m.formation} le ${fmtDate(m.date)}.`, url);
+      sent = await send(joined, "📈 Le match grandit !", `On est ${joined.length + guests} : ça passe en ${m.formation} le ${fmtDate(m.date)}.`, url);
     if (p.type === "teams")
       sent = await send(joined, "📋 Les équipes sont prêtes !", `Va voir ton équipe et ton poste pour le ${fmtDate(m.date)}.`, url);
   }

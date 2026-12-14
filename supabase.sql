@@ -147,3 +147,43 @@ create trigger trg_wish_change after insert or update on wishes for each row exe
 -- rappels tous les jours à 17h UTC (18h l'hiver / 19h l'été en France) pour les matchs du lendemain
 select cron.unschedule('rappels-veille') where exists (select 1 from cron.job where jobname = 'rappels-veille');
 select cron.schedule('rappels-veille', '0 17 * * *', $$ select notify_edge('{"type":"reminders"}'::jsonb) $$);
+
+-- =====================================================================
+-- Mise à jour : invités (profil seulement pour un match)
+-- =====================================================================
+create table if not exists guests (
+  id uuid primary key default gen_random_uuid(),
+  match_id uuid not null references matches on delete cascade,
+  invited_by uuid not null references auth.users on delete cascade default auth.uid(),
+  name text not null check (length(name) between 1 and 40),
+  pos text default '',
+  created_at timestamptz default now()
+);
+alter table guests enable row level security;
+create policy "invités lecture" on guests for select to authenticated using (true);
+create policy "invités ajout" on guests for insert to authenticated
+  with check (invited_by = auth.uid() and exists (select 1 from wishes w where w.match_id = guests.match_id and w.user_id = auth.uid() and w.dispo));
+create policy "invités suppression" on guests for delete to authenticated
+  using (invited_by = auth.uid() or exists (select 1 from matches m where m.id = guests.match_id and (m.created_by = auth.uid() or auth.uid() = any(m.deputies))));
+grant select, insert, delete on guests to authenticated;
+
+-- l'agrandissement automatique compte maintenant les invités
+create or replace function grow_match(mid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare cnt int; cur int; want int; f text;
+begin
+  select (select count(*) from wishes where match_id = mid and dispo) + (select count(*) from guests where match_id = mid) into cnt;
+  select split_part(formation, ' ', 1)::int into cur from matches where id = mid;
+  want := least(16, greatest(5, ceil(cnt / 2.0)::int));
+  if want > cur then
+    f := case when want = 11 then '11 contre 11 (4-4-2)' else want || ' contre ' || want end;
+    update matches set formation = f, slots = '{}' where id = mid;
+    perform notify_edge(jsonb_build_object('type', 'format_grow', 'match_id', mid));
+  end if;
+end $$;
+revoke execute on function grow_match(uuid) from public, anon, authenticated;
+create or replace function on_wish_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin perform grow_match(new.match_id); return new; end $$;
+drop trigger if exists trg_guest_added on guests;
+create trigger trg_guest_added after insert on guests for each row execute function on_wish_change();
