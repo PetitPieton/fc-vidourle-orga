@@ -217,7 +217,7 @@ function compos() {
   const others = db.users.filter(u => u.id !== myId);
   const depSel = n => `<select id="dep${n}" style="width:auto"><option value="">Suppléant ${n}…</option>${others.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("")}</select>`;
   $("#app").innerHTML = `<div class="card"><h1>⚽ Nouveau match</h1><div class="row">
-    <input id="dt" type="date" value="${today()}" style="width:auto"><input id="tm" type="time" value="19:00" style="width:auto"><input id="pl" placeholder="📍 Lieu (ex : Stade de Sommières)" style="width:auto;flex:1"><input id="op" placeholder="Remarque (facultatif)" style="width:auto;flex:1">
+    <input id="dt" type="date" value="${today()}" style="width:auto"><input id="tm" type="time" value="19:00" style="width:auto"><input id="pl" value="Stade Hubert Rouger, Calvisson (30)" placeholder="📍 Lieu" style="width:auto;flex:1"><input id="op" placeholder="Remarque (facultatif)" style="width:auto;flex:1">
     <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
     <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
