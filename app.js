@@ -500,7 +500,7 @@ function profile() {
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
     <p style="margin-top:16px"><button class="ghost" onclick="retake()">Repasser le test</button></p></div>`;
 }
-async // Fiche d'un joueur (lecture seule)
+// Fiche d'un joueur (lecture seule)
 function player(id) {
   const u = db.users.find(x => x.id === id); if (!u) return go("team");
   if (u.id === myId) return go("profile");
