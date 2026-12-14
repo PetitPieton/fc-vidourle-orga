@@ -43,10 +43,10 @@ async function render() {
   const u = me();
   $("#nav").innerHTML = u
     ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
-        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") || (k==="profile" && view==="about") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
+        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo","history"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") || (k==="profile" && view==="about") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
     : `<a href="#login" role="button">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about};
-  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about, history: teamHistory};
+  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about","history"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -262,7 +262,7 @@ function compos() {
     <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
     <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
-    <div class="card"><h1>📅 Matchs</h1>${list.length ? `<table>${list.map(m => { slotsOf(m);
+    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
       const n = people(m).length;
       return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
       <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} inscrit(s)`}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
@@ -368,6 +368,7 @@ function compo(id) {
     <div class="card"><div class="row" style="justify-content:space-between">
     <h1 style="margin:0">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""} <span class="mut">(${m.formation})</span></h1>
     ${mgr ? `<div class="row"><button onclick="autoCompo('${id}')" ${enough ? "" : "disabled"}>⚡ Équipes auto (rotation)</button>
+    <label class="mut" style="display:inline-flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" style="width:auto;margin:0" ${useAff() ? "checked" : ""} onchange="localStorage.setItem('fcv_aff',this.checked?1:0)">Tenir compte des affinités</label>
     <button class="ghost" onclick="notifyTeams('${id}')" ${m.slots.some(Boolean) ? "" : "disabled"}>📣 Prévenir : équipes prêtes</button><button class="ghost" onclick="clearCompo('${id}')">Vider</button>${m.cancelled ? `<button class="ghost" onclick="cancelMatch('${id}',false)">↩️ Rétablir le match</button>` : `<button class="ghost danger" onclick="cancelMatch('${id}',true)">🚫 Annuler le match</button>`}<button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
     ${m.cancelled ? `<div class="cancelled">🚫 <b>Match annulé</b>${m.cancel_reason ? " : " + esc(m.cancel_reason) : ""}</div>` : ""}
     ${whenWhere(m)}
@@ -402,6 +403,16 @@ function compo(id) {
       ${joined(u, m) ? `<button class="small ghost" onclick="askGuests('${id}')">+ Ajouter des invités</button>` : ""}</div>
       <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${m.wishes?.[x.id]?.late ? "⏰ " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.late ? ` <i>(retard ~${m.wishes[x.id].late} min)</i>` : ""}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
   loadGallery(id);
+}
+function teamHistory() {
+  const ms = db.matches.filter(m => !m.cancelled && m.date < today() && m.slots.some(Boolean)).sort((a, b) => b.date.localeCompare(a.date));
+  const team = (m, t) => { const L = layout(m); return m.slots.map((id, i) => id && L[i]?.[3] === t ? person(id) : null).filter(Boolean)
+    .map(u => `<span class="tag ${u.id === myId ? "sec" : ""}">${u.guest ? "👋 " : ""}${esc(u.name)}</span>`).join(""); };
+  $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p><h1>📜 Historique des équipes</h1>
+    <p class="mut">Les compositions jouées. Les équipes auto évitent de remettre ensemble ceux qui l'étaient aux 3 derniers matchs.</p>` +
+    (ms.length ? ms.map(m => `<div class="card"><h3 style="cursor:pointer" onclick="go('compo','${m.id}')">${fmtDate(m.date)} · ${m.formation}</h3>
+      <div class="grid2"><div><b>🟠 Équipe A</b>${m.bibs === "A" ? " 🦺" : ""}<div>${team(m, "A")}</div></div><div><b>🔵 Équipe B</b>${m.bibs === "B" ? " 🦺" : ""}<div>${team(m, "B")}</div></div></div></div>`).join("")
+      : '<div class="card"><p class="mut">Pas encore de match joué avec des équipes.</p></div>');
 }
 async function cancelMatch(id, yes) {
   let reason = null;
@@ -683,13 +694,43 @@ async function album(arg) {
 // ===== Équilibrage : répartir les profils de jeu entre A et B =====
 // On échange des joueurs placés au même poste dans les deux équipes (le poste reste bon), pour équilibrer les traits.
 const traitsOf = id => Object.entries(person(id)?.traits || {}).filter(([k]) => k !== "Pied fort").map(([k, v]) => k + ":" + v);
+// affinités (ensemble / contre) et équipes des derniers matchs, pour éviter de refaire les mêmes
+const useAff = () => localStorage.getItem("fcv_aff") !== "0";
+function pairCost(a, b) {
+  const ua = person(a), ub = person(b); let c = 0;
+  if (useAff()) {
+    if (ua?.friends?.includes(b)) c -= 2; if (ub?.friends?.includes(a)) c -= 2;
+    if (ua?.rivals?.includes(b)) c += 2; if (ub?.rivals?.includes(a)) c += 2;
+  }
+  return c + (recentTogether[a + "|" + b] || 0) * 0.7;
+}
+let recentTogether = {};
+function computeRecent() {
+  recentTogether = {};
+  db.matches.filter(m => !m.cancelled && m.date < today() && m.slots.some(Boolean)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3).forEach(m => {
+    const L = layout(m);
+    for (const t of ["A", "B"]) {
+      const ids = m.slots.filter((id, i) => id && L[i]?.[3] === t);
+      ids.forEach(a => ids.forEach(b => { if (a !== b) recentTogether[a + "|" + b] = (recentTogether[a + "|" + b] || 0) + 1; }));
+    }
+  });
+}
+function teamPairs(slots, n) {
+  let c = 0;
+  for (const [s, e] of [[0, n], [n, 2 * n]]) {
+    const ids = slots.slice(s, e).filter(Boolean);
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) c += pairCost(ids[i], ids[j]);
+  }
+  return c;
+}
 function imbalance(slots, n) {
   const c = {};
   slots.forEach((id, i) => id && traitsOf(id).forEach(t => c[t] = (c[t] || 0) + (i < n ? 1 : -1)));
   const cnt = slots.slice(0, n).filter(Boolean).length - slots.slice(n).filter(Boolean).length;
-  return Object.values(c).reduce((a, v) => a + Math.abs(v), 0) + Math.abs(cnt) * 3;
+  return Object.values(c).reduce((a, v) => a + Math.abs(v), 0) + Math.abs(cnt) * 3 + teamPairs(slots, n);
 }
 function balance(slots, n) {
+  computeRecent();
   let best = imbalance(slots, n), improved = true;
   while (improved) {
     improved = false;
@@ -762,6 +803,10 @@ function profile() {
     <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
       ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div>
     ${u.number ? `<p style="margin-top:10px"><button class="small ghost" onclick="numPickOpen=false;profile()">Garder le n°${u.number}</button></p>` : ""}`}</div>
+    <div class="card"><h2>🤝 Mes affinités</h2>
+      <p class="mut">Facultatif, jusqu'à 3 par liste. Les équipes auto essaieront d'en tenir compte (sans garantie : les postes passent avant).</p>
+      <h3>💚 J'aime jouer avec</h3><div>${affChips(u, "friends")}</div>
+      <h3 style="margin-top:14px">⚔️ J'aime jouer contre</h3><div>${affChips(u, "rivals")}</div></div>
     <div class="card"><h2>🔁 Mes postes secondaires</h2><p class="mut">Utile pour faire tourner les équipes :</p>
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
@@ -813,6 +858,16 @@ async function deleteMe() {
   if (error || data?.error) return alert("Erreur : " + (data?.error || error.message));
   await sb.auth.signOut(); myId = null; db = {users: [], matches: [], guests: []};
   alert("Ton compte a été supprimé. À bientôt sur le terrain ! ⚽"); go("home");
+}
+function affChips(u, key) {
+  const sel = u[key] || [], other = u[key === "friends" ? "rivals" : "friends"] || [];
+  return db.users.filter(x => x.id !== u.id && !other.includes(x.id)).map(x => `<button class="chip ${sel.includes(x.id) ? "on" : ""}" ${!sel.includes(x.id) && sel.length >= 3 ? "disabled" : ""}
+    onclick="toggleAff('${key}','${x.id}')">${esc(x.name)}</button>`).join("") || '<span class="mut">Personne d\'autre pour l\'instant.</span>';
+}
+async function toggleAff(key, id) {
+  const u = me(), cur = u[key] || [];
+  u[key] = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(0, 3);
+  fail((await sb.from("profiles").update({[key]: u[key]}).eq("id", myId)).error); profile();
 }
 let numPickOpen = false;
 async function setNumber(n) {

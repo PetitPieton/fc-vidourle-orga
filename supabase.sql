@@ -232,3 +232,10 @@ update profiles set is_admin = true where id = (select id from profiles order by
 -- =====================================================================
 alter table matches add column if not exists cancelled boolean not null default false;
 alter table matches add column if not exists cancel_reason text;
+
+-- =====================================================================
+-- Mise à jour : affinités (avec qui on aime jouer / contre qui)
+-- =====================================================================
+alter table profiles add column if not exists friends uuid[] not null default '{}';
+alter table profiles add column if not exists rivals uuid[] not null default '{}';
+grant update (friends, rivals) on profiles to authenticated;
