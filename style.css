@@ -187,3 +187,9 @@ a.btn.wa{background:linear-gradient(135deg,#5fe08a,#25a855);color:#06260f;box-sh
 .lastmin{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
 button.danger{border-color:var(--bad);color:var(--bad)}
 .tag .av{width:22px;height:22px;font-size:11px;border-width:1px}
+.welcome{display:flex;gap:22px;align-items:center;background:radial-gradient(ellipse at 0% 0%,rgba(255,197,71,.28),transparent 60%),linear-gradient(180deg,#5a2a18,#3a1d13)}
+.welcome .logo{width:110px;flex-shrink:0;filter:drop-shadow(0 10px 24px rgba(255,138,61,.5));animation:float 4s ease-in-out infinite}
+.welcome h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc2),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
+.welcome p{margin:0;font-size:16px;line-height:1.5}
+.feats{margin-bottom:0}
+@media(max-width:700px){.welcome{flex-direction:column;text-align:center}.welcome .logo{width:90px}.feats{grid-template-columns:1fr 1fr;gap:10px}.feat{padding:14px}}

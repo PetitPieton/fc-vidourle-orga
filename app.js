@@ -54,15 +54,22 @@ async function logout() { await sb.auth.signOut(); myId = null; db = {users: [],
 
 // ===== Accueil =====
 function home() {
-  $("#app").innerHTML = `<div class="card hero"><img class="logo" src="logo.svg?v=5" alt="FC Vidourle">
-    <h1>Trouve <em>ton</em> poste</h1>
-    <p class="mut">${QUIZ.length + SKILLS.length} petites mises en situation, à l'instinct. Pas de note, pas de classement : juste là où tu prends le plus de plaisir sur le terrain.</p>
-    <button onclick="startQuiz()">C'est parti !</button> <button class="ghost" onclick="go('login')">J'ai déjà un compte</button></div>
+  $("#app").innerHTML = `<div class="card welcome"><img class="logo" src="logo.svg?v=5" alt="FC Vidourle">
+      <div><h1>Bienvenue au <em>FC Vidourle</em> 👋</h1>
+      <p>L'appli de notre équipe de foot loisir : on s'inscrit aux matchs en un clic, les équipes se font toutes seules en faisant tourner les postes,
+      et chacun joue là où il prend du plaisir. Fini les messages à rallonge pour savoir qui vient !</p></div></div>
     <div class="feats">
       <div class="feat"><span class="ico">🎯</span><b>Ton poste</b><span class="mut">Un poste de prédilection et des postes secondaires pour varier les plaisirs.</span></div>
-      <div class="feat"><span class="ico">🙋</span><b>Ton envie du jour</b><span class="mut">Dis à quel poste tu veux jouer au prochain match.</span></div>
+      <div class="feat"><span class="ico">🙋</span><b>Les matchs</b><span class="mut">Inscris-toi, dis à quel poste tu veux jouer, ramène des invités.</span></div>
       <div class="feat"><span class="ico">🤝</span><b>Des équipes équilibrées</b><span class="mut">Les équipes se font toutes seules, en faisant tourner tout le monde.</span></div>
-    </div>`;
+      <div class="feat"><span class="ico">🔔</span><b>Rien à oublier</b><span class="mut">Notifications, rappel la veille, ajout à l'agenda et partage WhatsApp.</span></div>
+      <div class="feat"><span class="ico">📸</span><b>Les souvenirs</b><span class="mut">Photos des matchs, votes fun de la soirée et album de fin de saison.</span></div>
+      <div class="feat"><span class="ico">🚫</span><b>Pas de classement</b><span class="mut">Aucune note, aucun palmarès : on est là pour s'amuser.</span></div>
+    </div>
+    <div class="card hero" style="margin-top:20px">
+      <h1>Trouve <em>ton</em> poste</h1>
+      <p class="mut">${QUIZ.length + SKILLS.length} petites mises en situation, à l'instinct. Pas de note, pas de classement : juste là où tu prends le plus de plaisir sur le terrain.</p>
+      <button onclick="startQuiz()">C'est parti !</button> <button class="ghost" onclick="go('login')">J'ai déjà un compte</button></div>`;
 }
 
 // ===== Test =====
