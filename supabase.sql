@@ -74,3 +74,7 @@ insert into storage.buckets (id, name, public) values ('photos', 'photos', false
 create policy "photos lecture" on storage.objects for select to authenticated using (bucket_id = 'photos');
 create policy "photos ajout" on storage.objects for insert to authenticated with check (bucket_id = 'photos');
 create policy "photos suppression perso" on storage.objects for delete to authenticated using (bucket_id = 'photos' and owner = auth.uid());
+
+-- Mise à jour : anti-pause (appelé tous les 3 jours par GitHub, ne lit aucune donnée)
+create or replace function public.ping() returns int language sql as 'select 1';
+grant execute on function public.ping() to anon;
