@@ -172,31 +172,20 @@ function team() {
       const w = nm?.wishes?.[u.id];
       return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td>${played(u.id)}</td>
-      ${nm ? `<td>${!w ? '<span class="mut">pas répondu</span>' : w.dispo ? "✅ " + (w.pos ? "veut " + w.pos : "") : "❌ absent"}</td>` : ""}</tr>`;
+      ${nm ? `<td>${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut " + w.pos : "") : '<span class="mut">pas inscrit</span>'}</td>` : ""}</tr>`;
     }).join("")}</table>
     <p class="mut">Postes : ${Object.entries(POS).map(([k, v]) => `${k} = ${v}`).join(" · ")}</p></div>`;
 }
 
-// ===== Prochain match : dispo + poste souhaité =====
+// ===== Prochain match : renvoie vers la page du match =====
 function next() {
-  const m = nextMatch(), u = me();
+  const m = nextMatch();
   if (!m) return $("#app").innerHTML = `<div class="card"><h1>Prochain match</h1><p class="mut">Aucun match programmé.</p>
     <button onclick="go('compos')">Programmer un match</button></div>`;
-  const w = m.wishes?.[u.id] || {dispo: true, pos: ""};
-  const opts = [u.main, ...u.secondary, ...Object.keys(POS).filter(p => p !== u.main && !u.secondary.includes(p))];
-  $("#app").innerHTML = `<div class="card" style="max-width:520px;margin:auto">
-    <h1>${fmtDate(m.date)} — ${esc(m.opp || "Match")}</h1>
-    <label>Disponibilité</label><select id="d"><option value="1">✅ Disponible</option><option value="0" ${w.dispo ? "" : "selected"}>❌ Absent</option></select>
-    <label>Poste que je veux jouer</label><select id="p"><option value="">Peu importe</option>
-      ${opts.map(p => `<option value="${p}" ${w.pos === p ? "selected" : ""}>${POS[p]}${p === u.main ? " (prédilection)" : u.secondary.includes(p) ? " (secondaire)" : ""}</option>`).join("")}</select>
-    <button onclick="saveWish('${m.id}')">Enregistrer</button> <span id="ok" class="mut"></span></div>`;
-}
-async function saveWish(id) {
-  fail((await sb.from("wishes").upsert({match_id: id, user_id: myId, dispo: $("#d").value === "1", pos: $("#p").value})).error);
-  $("#ok").textContent = "Enregistré ✔";
+  go("compo", m.id);
 }
 
-// ===== Compositions : match interne, équipe A contre équipe B =====
+// ===== Matchs : match interne, équipe A contre équipe B =====
 // slots = [équipe A..., équipe B...]
 function layout(m) {
   const F = FORMATIONS[m.formation] || FORMATIONS["7 contre 7"];
@@ -207,22 +196,35 @@ function slotsOf(m) {
   if (m.slots.length !== L.length) m.slots = L.map((_, i) => m.slots[i] || null);
   return L;
 }
-// combien de fois un joueur a joué à ce poste dans les matchs passés (pour faire tourner)
 const posCount = (id, pos) => db.matches.filter(m => m.date < today()).reduce((n, m) => {
   const L = layout(m); return n + m.slots.filter((s, i) => s === id && L[i]?.[0] === pos).length;
 }, 0);
+// le créateur et ses 2 suppléants sont les seuls à pouvoir modifier le match
+const isManager = m => m.created_by === myId || (m.deputies || []).includes(myId);
+const joined = (u, m) => m.wishes?.[u.id]?.dispo === true;
+const available = joined;
+const nameOf = id => esc(db.users.find(u => u.id === id)?.name || "?");
 function compos() {
   const list = [...db.matches].sort((a, b) => b.date.localeCompare(a.date));
-  $("#app").innerHTML = `<div class="card"><h1>Nouveau match</h1><div class="row">
+  const others = db.users.filter(u => u.id !== myId);
+  const depSel = n => `<select id="dep${n}" style="width:auto"><option value="">Suppléant ${n}…</option>${others.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("")}</select>`;
+  $("#app").innerHTML = `<div class="card"><h1>⚽ Nouveau match</h1><div class="row">
     <input id="dt" type="date" value="${today()}" style="width:auto"><input id="op" placeholder="Lieu / remarque (facultatif)" style="width:auto;flex:1">
-    <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select>
-    <button onclick="newMatch()">Créer</button></div></div>
-    <div class="card"><h1>Matchs</h1>${list.length ? `<table>${list.map(m => { slotsOf(m); return `<tr><td>${fmtDate(m.date)}</td><td>${esc(m.opp)}</td><td>${m.formation}</td>
-      <td>${m.slots.filter(Boolean).length}/${m.slots.length} placés</td><td><button class="small" onclick="go('compo','${m.id}')">Ouvrir</button></td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
+    <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
+    <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
+    <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
+    <div class="card"><h1>📅 Matchs</h1>${list.length ? `<table>${list.map(m => { slotsOf(m);
+      const n = db.users.filter(u => joined(u, m)).length;
+      return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}</b><br><span class="mut">${esc(m.opp)}</span></td><td>${m.formation}</td>
+      <td>👥 ${n} inscrit(s)</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
 }
 async function newMatch() {
-  const f = $("#fm").value;
-  const {data, error} = await sb.from("matches").insert({date: $("#dt").value || today(), opp: $("#op").value.trim(), formation: f, slots: [...FORMATIONS[f], ...FORMATIONS[f]].map(() => null)}).select().single();
+  const f = $("#fm").value, d1 = $("#dep1").value, d2 = $("#dep2").value;
+  const need = Math.min(2, db.users.length - 1);
+  const deps = [...new Set([d1, d2].filter(Boolean))];
+  if (deps.length < need) return $("#er").textContent = need === 2 ? "Choisis 2 suppléants différents." : "Choisis un suppléant.";
+  const {data, error} = await sb.from("matches").insert({date: $("#dt").value || today(), opp: $("#op").value.trim(), formation: f,
+    slots: [...FORMATIONS[f], ...FORMATIONS[f]].map(() => null), deputies: deps}).select().single();
   fail(error); go("compo", data.id);
 }
 // 3 = poste souhaité ou de prédilection, 2 = secondaire, 1 = hors profil
@@ -231,41 +233,92 @@ function fit(u, pos, m) {
   if (u.main === pos || w?.pos === pos) return 3;
   return u.secondary.includes(pos) ? 2 : 1;
 }
-const available = (u, m) => m.wishes?.[u.id]?.dispo !== false;
-function pitchHtml(m, L, team) {
-  return `<div class="card"><h3 style="text-align:center">Équipe ${team}</h3><div class="pitch">${L.map(([pos, x, y, t], i) => {
+function pitchHtml(m, L, team, edit) {
+  return `<div class="card"><h3 style="text-align:center">Équipe ${team}</h3><div class="pitch${L.length > 22 ? " dense" : ""}">${L.map(([pos, x, y, t], i) => {
     if (t !== team) return "";
     const u = db.users.find(z => z.id === m.slots[i]);
     const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>`;
     return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
-      ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} onclick="pick('${m.id}',${i})">${inner}</div>
+      ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
       <div class="nm">${u ? esc(u.name) : "—"}</div></div>`;
   }).join("")}</div></div>`;
 }
+// Page "avant de rejoindre"
+function lobby(m) {
+  const n = db.users.filter(u => joined(u, m));
+  $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p><div class="card hero">
+    <h1>${fmtDate(m.date)}</h1><p class="mut">${esc(m.opp)} · ${m.formation} · 👥 ${n.length} inscrit(s)</p>
+    <p>${n.map(u => avHtml(u)).join(" ") || '<span class="mut">Personne pour l\'instant, lance-toi !</span>'}</p>
+    <button onclick="askJoin('${m.id}')">🙋 Rejoindre le match</button></div>`;
+}
+function askJoin(id) {
+  const d = document.createElement("div");
+  d.className = "modal";
+  d.innerHTML = `<div class="card"><h2>Tu es vraiment sûr de venir ?</h2><p class="mut">Les autres comptent sur toi pour faire les équipes 😉</p>
+    <div class="row" style="justify-content:center"><button onclick="this.closest('.modal').remove();joinMatch('${id}',true)">Oui, je viens !</button>
+    <button class="ghost" onclick="this.closest('.modal').remove()">Non</button></div></div>`;
+  document.body.appendChild(d);
+}
+async function joinMatch(id, yes) {
+  const m = db.matches.find(x => x.id === id);
+  fail((await sb.from("wishes").upsert({match_id: id, user_id: myId, dispo: yes, pos: m.wishes?.[myId]?.pos || ""})).error);
+  if (!yes) { // se désinscrire : on le retire aussi des équipes s'il y était
+    const i = m.slots.indexOf(myId);
+    if (i >= 0 && isManager(m)) { m.slots[i] = null; await saveSlots(m); }
+  }
+  m.wishes[myId] = {...(m.wishes[myId] || {}), dispo: yes};
+  compo(id);
+}
+async function saveWish(id) {
+  const pos = $("#p").value;
+  fail((await sb.from("wishes").upsert({match_id: id, user_id: myId, dispo: true, pos})).error);
+  db.matches.find(x => x.id === id).wishes[myId].pos = pos;
+  $("#ok").textContent = "Enregistré ✔";
+}
 function compo(id) {
   const m = db.matches.find(x => x.id === id); if (!m) return go("compos");
-  const L = slotsOf(m);
+  const u = me();
+  if (!joined(u, m) && !isManager(m)) return lobby(m);
+  const L = slotsOf(m), mgr = isManager(m);
+  const players = db.users.filter(x => joined(x, m));
+  const enough = players.length >= MIN_PLAYERS, edit = mgr && enough;
   const used = new Set(m.slots.filter(Boolean));
-  const bench = db.users.filter(u => !used.has(u.id) && available(u, m));
-  const absent = db.users.filter(u => !available(u, m));
-  $("#app").innerHTML = `<div class="card"><div class="row" style="justify-content:space-between">
+  const bench = players.filter(x => !used.has(x.id));
+  const w = m.wishes?.[u.id] || {};
+  const opts = [u.main, ...u.secondary, ...Object.keys(POS).filter(p => p !== u.main && !u.secondary.includes(p))];
+  const others = db.users.filter(x => x.id !== m.created_by);
+  $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p>
+    <div class="card"><div class="row" style="justify-content:space-between">
     <h1 style="margin:0">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""} <span class="mut">(${m.formation})</span></h1>
-    <div class="row"><button onclick="autoCompo('${id}')">⚡ Équipes auto (rotation)</button>
-    <button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div></div>
-    <p class="mut">Changer le format : <select style="width:auto;margin:0" onchange="setFormat('${id}',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
-    · ${db.users.filter(u => available(u, m)).length} joueurs dispo</p>
+    ${mgr ? `<div class="row"><button onclick="autoCompo('${id}')" ${enough ? "" : "disabled"}>⚡ Équipes auto (rotation)</button>
+    <button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
+    <p class="mut">Organisé par <b>${nameOf(m.created_by)}</b> · suppléants : ${(m.deputies || []).map(nameOf).join(", ") || "—"}</p>
+    ${mgr ? `<p class="mut">Format : <select style="width:auto;margin:0" onchange="setFormat('${id}',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
+      · Suppléants : ${[0, 1].map(k => `<select style="width:auto;margin:0" onchange="setDeputy('${id}',${k},this.value)"><option value="">—</option>${others.map(x => `<option value="${x.id}" ${(m.deputies || [])[k] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`).join(" ")}</p>` : ""}
+    ${!enough ? `<p class="err">⏳ ${players.length}/${MIN_PLAYERS} inscrits : il faut au moins ${MIN_PLAYERS} joueurs (5 contre 5) pour faire les équipes.</p>` : ""}
     <p class="legend mut"><span>🟢 poste de prédilection / souhaité</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span></p></div>
-    <div class="grid2">${pitchHtml(m, L, "A")}${pitchHtml(m, L, "B")}</div>
-    <div class="grid2"><div class="card" id="picker"><p class="mut">Clique sur un poste du terrain pour choisir un joueur.</p></div>
-    <div class="card"><h3>Pas encore placés (${bench.length})</h3>${bench.map(u => `<span class="tag">${esc(u.name)} · ${u.main}${m.wishes?.[u.id]?.pos ? " → veut " + m.wishes[u.id].pos : ""}</span>`).join("") || '<span class="mut">—</span>'}
-    <h3 style="margin-top:14px">Absents (${absent.length})</h3>${absent.map(u => `<span class="tag">${esc(u.name)}</span>`).join("") || '<span class="mut">—</span>'}</div></div>`;
+    <div class="card">${joined(u, m) ? `<div class="row"><b>✅ Tu es inscrit.</b> <span class="mut">Poste que je veux jouer :</span>
+      <select id="p" style="width:auto;margin:0"><option value="">Peu importe</option>${opts.map(p => `<option value="${p}" ${w.pos === p ? "selected" : ""}>${POS[p]}${p === u.main ? " (prédilection)" : u.secondary.includes(p) ? " (secondaire)" : ""}</option>`).join("")}</select>
+      <button class="small" onclick="saveWish('${id}')">Enregistrer</button><span id="ok" class="mut"></span>
+      <button class="small ghost" onclick="if(confirm('Te désinscrire de ce match ?'))joinMatch('${id}',false)">Me désinscrire</button></div>`
+      : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>
+    <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
+    <div class="grid2"><div class="card" id="picker"><p class="mut">${edit ? "Clique sur un poste du terrain pour choisir un joueur." : mgr ? "Les équipes pourront être faites quand il y aura assez d'inscrits." : "Seuls l'organisateur et ses suppléants peuvent faire les équipes."}</p></div>
+    <div class="card"><h3>👥 Inscrits (${players.length})</h3>${players.map(x => `<span class="tag">${esc(x.name)} · ${x.main}${m.wishes[x.id].pos ? " → veut " + m.wishes[x.id].pos : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}</span>`).join("") || '<span class="mut">—</span>'}</div></div>`;
 }
 async function setFormat(id, f) {
   const m = db.matches.find(x => x.id === id);
-  const keep = m.slots.filter(Boolean);
+  if (m.slots.some(Boolean) && !confirm("Changer le format vide les équipes. Continuer ?")) return compo(id);
   m.formation = f; m.slots = [];
   const L = slotsOf(m);
   fail((await sb.from("matches").update({formation: f, slots: L.map(() => null)}).eq("id", id)).error);
+  compo(id);
+}
+async function setDeputy(id, k, uid) {
+  const m = db.matches.find(x => x.id === id);
+  const d = [...(m.deputies || [])]; d[k] = uid || null;
+  m.deputies = [...new Set(d.filter(Boolean))];
+  fail((await sb.from("matches").update({deputies: m.deputies}).eq("id", id)).error);
   compo(id);
 }
 function pick(id, i) {
@@ -289,6 +342,7 @@ async function setSlot(id, i, userId) {
 async function autoCompo(id) {
   const m = db.matches.find(x => x.id === id), L = slotsOf(m);
   const players = shuffle(db.users.filter(u => available(u, m)));
+  if (players.length < MIN_PLAYERS) return;
   // score : poste voulu / prédilection / secondaire, malus si déjà beaucoup joué à ce poste (rotation), aléa pour varier
   const pairs = [];
   L.forEach(([pos], i) => players.forEach(u => {
@@ -342,7 +396,7 @@ function player(id) {
   $("#app").innerHTML = `<p><a href="#team">← Retour à l'équipe</a></p>
     <div class="card"><div class="prof-head">${avHtml(u, "big")}
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
-      <p class="mut" style="margin:4px 0 0">${played(id)} match(s) joué(s)${nm ? ` · Prochain match : ${!w ? "pas encore répondu" : w.dispo ? "✅ dispo" + (w.pos ? ", veut jouer " + POS[w.pos] : "") : "❌ absent"}` : ""}</p></div></div>
+      <p class="mut" style="margin:4px 0 0">${played(id)} match(s) joué(s)${nm ? ` · Prochain match : ${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut jouer " + POS[w.pos] : "") : "pas inscrit"}` : ""}</p></div></div>
     ${profileHtml(u)}</div>
     <div class="card"><h2>📊 Postes joués</h2>${Object.keys(counts).length
       ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="tag">${POS[p]} : <b>${n}</b></span>`).join("")

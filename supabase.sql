@@ -55,3 +55,12 @@ grant select, insert, update on wishes to authenticated;
 -- Mise à jour : numéro de maillot + photo de profil
 alter table profiles add column if not exists number int;
 alter table profiles add column if not exists avatar text;
+
+-- Mise à jour : seuls le créateur et ses 2 suppléants gèrent un match
+alter table matches add column if not exists deputies uuid[] not null default '{}';
+drop policy if exists "matchs insert" on matches;
+drop policy if exists "matchs update" on matches;
+drop policy if exists "matchs delete" on matches;
+create policy "matchs insert" on matches for insert to authenticated with check (created_by = auth.uid());
+create policy "matchs update" on matches for update to authenticated using (created_by = auth.uid() or auth.uid() = any(deputies));
+create policy "matchs delete" on matches for delete to authenticated using (created_by = auth.uid() or auth.uid() = any(deputies));

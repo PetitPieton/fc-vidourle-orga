@@ -111,3 +111,31 @@ const FORMATIONS = {
  "11 contre 11 (4-4-2)":[["GB",50,92],["DG",15,72],["DC",38,76],["DC",62,76],["DD",85,72],["AG",15,45],["MC",38,50],["MC",62,50],["AD",85,45],["BU",38,18],["BU",62,18]],
  "11 contre 11 (4-3-3)":[["GB",50,92],["DG",15,72],["DC",38,76],["DC",62,76],["DD",85,72],["MDC",50,58],["MC",30,46],["MC",70,46],["AG",15,22],["BU",50,15],["AD",85,22]],
 };
+
+// Formats générés automatiquement (10, 12 à 16 contre X)
+function genFormation(n) {
+  const o = n - 1;
+  const def = Math.min(5, Math.round(o * 0.38)), att = Math.min(3, Math.max(1, Math.round(o * 0.22)));
+  let rem = o - def - att;
+  const mids = []; // lignes de milieu, de la plus défensive à la plus offensive
+  while (rem > 0) { const k = Math.min(rem > 5 ? Math.ceil(rem / 2) : rem, 5); mids.unshift(k); rem -= k; }
+  const lab = {
+    def: k => k === 4 ? ["DG","DC","DC","DD"] : k === 5 ? ["DG","DC","DC","DC","DD"] : Array(k).fill("DC"),
+    mid: (k, last) => !last ? Array(k).fill("MDC") : k >= 4 && att < 3 ? ["AG", ...Array(k - 2).fill("MC"), "AD"] : Array(k).fill("MC"),
+    att: k => k === 3 ? ["AG","BU","AD"] : Array(k).fill("BU"),
+  };
+  const rows = [[lab.def(def), 76], ...mids.map((k, i) => [lab.mid(k, i === mids.length - 1), 58 - i * (30 / mids.length)]), [lab.att(att), 16]];
+  const out = [["GB", 50, 93]];
+  rows.forEach(([ps, y]) => ps.forEach((p, i) => out.push([p, Math.round((i + 1) * 100 / (ps.length + 1)), Math.round(y)])));
+  return out;
+}
+{
+  const F = {}, base = FORMATIONS;
+  for (const k of ["5 contre 5","6 contre 6","7 contre 7","8 contre 8","9 contre 9"]) F[k] = base[k];
+  F["10 contre 10"] = genFormation(10);
+  F["11 contre 11 (4-4-2)"] = base["11 contre 11 (4-4-2)"]; F["11 contre 11 (4-3-3)"] = base["11 contre 11 (4-3-3)"];
+  for (let n = 12; n <= 16; n++) F[`${n} contre ${n}`] = genFormation(n);
+  for (const k in base) delete base[k];
+  Object.assign(base, F);
+}
+const MIN_PLAYERS = 10; // au moins du 5 contre 5
