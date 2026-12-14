@@ -1,0 +1,66 @@
+// Envoie les notifications push de l'équipe.
+// Appelée par la base (nouveau match, format agrandi, rappels de la veille) avec le secret x-notify-secret,
+// ou par l'organisateur depuis l'appli ("les équipes sont prêtes") avec son jeton de connexion.
+import webpush from "npm:web-push@3.6.7";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SITE = "https://petitpieton.github.io/fc-vidourle-orga/";
+const MIN_PLAYERS = 10;
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+webpush.setVapidDetails("mailto:fcvidourle@example.invalid", Deno.env.get("VAPID_PUBLIC")!, Deno.env.get("VAPID_PRIVATE")!);
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info" };
+const fmtDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
+
+async function send(userIds: string[], title: string, body: string, url = SITE) {
+  if (!userIds.length) return 0;
+  const { data: subs } = await db.from("push_subs").select("endpoint, sub").in("user_id", userIds);
+  let n = 0;
+  await Promise.all((subs || []).map(async (s) => {
+    try { await webpush.sendNotification(s.sub, JSON.stringify({ title, body, url })); n++; }
+    catch (e) { if ([404, 410].includes((e as any).statusCode)) await db.from("push_subs").delete().eq("endpoint", s.endpoint); }
+  }));
+  return n;
+}
+async function matchInfo(id: string) {
+  const { data: m } = await db.from("matches").select("*").eq("id", id).single();
+  const { data: w } = await db.from("wishes").select("user_id").eq("match_id", id).eq("dispo", true);
+  const { data: users } = await db.from("profiles").select("id");
+  return { m, joined: (w || []).map((x) => x.user_id), all: (users || []).map((x) => x.id) };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const p = await req.json().catch(() => ({}));
+  const system = req.headers.get("x-notify-secret") === Deno.env.get("NOTIFY_SECRET");
+  if (!system) {
+    // appel depuis l'appli : seulement "teams", par l'organisateur ou un suppléant
+    const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
+    const { data: { user } } = await db.auth.getUser(token);
+    if (!user || p.type !== "teams") return new Response("interdit", { status: 403, headers: cors });
+    const { data: m } = await db.from("matches").select("created_by, deputies").eq("id", p.match_id).single();
+    if (!m || (m.created_by !== user.id && !(m.deputies || []).includes(user.id))) return new Response("interdit", { status: 403, headers: cors });
+  }
+  let sent = 0;
+  if (p.type === "reminders") {
+    const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+    const { data: ms } = await db.from("matches").select("id").eq("date", tomorrow);
+    for (const { id } of ms || []) {
+      const { m, joined, all } = await matchInfo(id);
+      const url = SITE + "#compo/" + id;
+      sent += await send(joined, "⏰ Match demain !", `${m.formation}${m.opp ? " · " + m.opp : ""}. Prépare tes crampons 👟`, url);
+      if (joined.length < MIN_PLAYERS)
+        sent += await send(all.filter((u) => !joined.includes(u)), "🙏 Il manque du monde pour demain", `Encore ${MIN_PLAYERS - joined.length} joueur(s) pour pouvoir jouer. Tu viens ?`, url);
+    }
+  } else {
+    const { m, joined, all } = await matchInfo(p.match_id);
+    if (!m) return new Response("match introuvable", { status: 404, headers: cors });
+    const url = SITE + "#compo/" + m.id;
+    if (p.type === "new_match")
+      sent = await send(all.filter((u) => u !== m.created_by), "⚽ Nouveau match !", `${fmtDate(m.date)} · ${m.formation}. Rejoins-le dans l'appli !`, url);
+    if (p.type === "format_grow")
+      sent = await send(joined, "📈 Le match grandit !", `On est ${joined.length} : ça passe en ${m.formation} le ${fmtDate(m.date)}.`, url);
+    if (p.type === "teams")
+      sent = await send(joined, "📋 Les équipes sont prêtes !", `Va voir ton équipe et ton poste pour le ${fmtDate(m.date)}.`, url);
+  }
+  return new Response(JSON.stringify({ sent }), { headers: { ...cors, "Content-Type": "application/json" } });
+});

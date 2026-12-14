@@ -266,7 +266,7 @@ async function joinMatch(id, yes) {
     const i = m.slots.indexOf(myId);
     if (i >= 0 && isManager(m)) { m.slots[i] = null; await saveSlots(m); }
   }
-  m.wishes[myId] = {...(m.wishes[myId] || {}), dispo: yes};
+  await loadAll(); // la base a pu agrandir le format
   compo(id);
 }
 async function saveWish(id) {
@@ -291,7 +291,7 @@ function compo(id) {
     <div class="card"><div class="row" style="justify-content:space-between">
     <h1 style="margin:0">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""} <span class="mut">(${m.formation})</span></h1>
     ${mgr ? `<div class="row"><button onclick="autoCompo('${id}')" ${enough ? "" : "disabled"}>⚡ Équipes auto (rotation)</button>
-    <button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
+    <button class="ghost" onclick="notifyTeams('${id}')" ${m.slots.some(Boolean) ? "" : "disabled"}>📣 Prévenir : équipes prêtes</button><button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
     <p class="mut">Organisé par <b>${nameOf(m.created_by)}</b> · suppléants : ${(m.deputies || []).map(nameOf).join(", ") || "—"}</p>
     ${mgr ? `<p class="mut">Format : <select style="width:auto;margin:0" onchange="setFormat('${id}',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
       · Suppléants : ${[0, 1].map(k => `<select style="width:auto;margin:0" onchange="setDeputy('${id}',${k},this.value)"><option value="">—</option>${others.map(x => `<option value="${x.id}" ${(m.deputies || [])[k] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`).join(" ")}</p>` : ""}
@@ -491,6 +491,7 @@ function profile() {
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
       <p class="mut" style="margin:4px 0 0">Clique sur la photo pour la changer${u.avatar ? ` · <a href="#" onclick="setAvatarData(null);return false">retirer</a>` : ""}</p></div></div>
     ${profileHtml(u)}</div>
+    <div class="card" id="notif"></div>
     <div class="card"><h2>🎽 Mon numéro</h2>
     <p class="mut">Les numéros entourés en jaune collent à tes postes. Ceux barrés sont déjà pris.</p>
     <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
@@ -499,6 +500,7 @@ function profile() {
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
     <p style="margin-top:16px" class="row"><button class="ghost" onclick="retake()">Repasser le test</button><button class="ghost" onclick="logout()">Se déconnecter</button></p></div>`;
+  notifCard();
 }
 // Fiche d'un joueur (lecture seule)
 function player(id) {
@@ -547,6 +549,55 @@ function retake() {
     sessionStorage.removeItem("fcv_pending"); pendingProfile = null; window.answer = orig; go("profile"); } };
 }
 
+// ===== Notifications push =====
+const pushOK = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+function b64ToBytes(b) {
+  const p = "=".repeat((4 - b.length % 4) % 4), raw = atob((b + p).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function pushState() {
+  if (!pushOK()) return isIOS() && !isStandalone() ? "ios" : "unsupported";
+  if (Notification.permission === "denied") return "denied";
+  const reg = await navigator.serviceWorker.ready;
+  return (await reg.pushManager.getSubscription()) ? "on" : "off";
+}
+async function enablePush() {
+  if (await Notification.requestPermission() !== "granted") return profile();
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC)});
+  const j = sub.toJSON();
+  fail((await sb.from("push_subs").upsert({endpoint: j.endpoint, user_id: myId, sub: j})).error);
+  document.querySelector(".notif-banner")?.remove();
+  if (location.hash.startsWith("#profile")) profile();
+}
+async function disablePush() {
+  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (sub) { await sb.from("push_subs").delete().eq("endpoint", sub.endpoint); await sub.unsubscribe(); }
+  profile();
+}
+async function notifCard() {
+  const st = await pushState(), el = document.getElementById("notif"); if (!el) return;
+  el.innerHTML = `<h2>🔔 Notifications</h2><p class="mut">Nouveau match, rappel la veille, match qui s'agrandit, équipes prêtes.</p>` + ({
+    on: `<p>✅ Activées sur cet appareil.</p><button class="ghost small" onclick="disablePush()">Désactiver</button>`,
+    off: `<button onclick="enablePush()">Activer les notifications</button>`,
+    denied: `<p class="err">Bloquées dans les réglages du navigateur. Autorise les notifications pour ce site puis reviens ici.</p>`,
+    ios: `<p>Sur iPhone, installe d'abord l'appli : <b>Partager</b> ⎋ → <b>« Sur l'écran d'accueil »</b>, puis ouvre-la et reviens ici.</p>`,
+    unsupported: `<p class="mut">Ce navigateur ne gère pas les notifications.</p>`,
+  })[st];
+}
+// petit bandeau d'invitation (une fois connecté, si pas encore activé)
+async function notifBanner() {
+  if (!myId || localStorage.getItem("fcv_nonotif") || document.querySelector(".notif-banner") || await pushState() !== "off") return;
+  const d = document.createElement("div"); d.className = "install notif-banner";
+  d.innerHTML = `<span style="font-size:30px">🔔</span><div><b>Active les notifications</b><br><span class="mut">Pour ne rater aucun match.</span></div>
+    <button class="small" onclick="enablePush()">Activer</button><button class="small ghost" onclick="localStorage.setItem('fcv_nonotif',1);this.parentNode.remove()">✕</button>`;
+  document.body.appendChild(d);
+}
+async function notifyTeams(id) {
+  const {data, error} = await sb.functions.invoke("notify", {body: {type: "teams", match_id: id}});
+  alert(error ? "Erreur : " + error.message : `📣 Prévenu ! (${data.sent} notification(s) envoyée(s))`);
+}
+
 // ===== Installer comme une appli =====
 let installEvt = null;
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
@@ -571,4 +622,5 @@ setTimeout(showInstall, 1500);
   const {data} = await sb.auth.getSession();
   if (data.session) await ensureProfile(data.session.user);
   render();
+  setTimeout(notifBanner, 2500);
 })();

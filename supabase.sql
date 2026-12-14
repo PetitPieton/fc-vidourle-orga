@@ -78,3 +78,72 @@ create policy "photos suppression perso" on storage.objects for delete to authen
 -- Mise à jour : anti-pause (appelé tous les 3 jours par GitHub, ne lit aucune donnée)
 create or replace function public.ping() returns int language sql as 'select 1';
 grant execute on function public.ping() to anon;
+
+-- =====================================================================
+-- Mise à jour : notifications + agrandissement automatique du format
+-- =====================================================================
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+
+-- abonnements aux notifications (un par appareil)
+create table if not exists push_subs (
+  endpoint text primary key,
+  user_id uuid not null references auth.users on delete cascade default auth.uid(),
+  sub jsonb not null,
+  created_at timestamptz default now()
+);
+alter table push_subs enable row level security;
+create policy "abo perso lecture" on push_subs for select to authenticated using (user_id = auth.uid());
+create policy "abo perso ajout" on push_subs for insert to authenticated with check (user_id = auth.uid());
+create policy "abo perso maj" on push_subs for update to authenticated using (user_id = auth.uid());
+create policy "abo perso suppression" on push_subs for delete to authenticated using (user_id = auth.uid());
+grant select, insert, update, delete on push_subs to authenticated;
+
+-- réglages privés (adresse de la fonction + secret), invisibles depuis l'appli
+create table if not exists app_secrets (key text primary key, value text not null);
+alter table app_secrets enable row level security;
+revoke all on app_secrets from anon, authenticated;
+
+create or replace function notify_edge(payload jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare u text; s text;
+begin
+  select value into u from app_secrets where key = 'fn_url';
+  select value into s from app_secrets where key = 'notify_secret';
+  if u is null then return; end if;
+  perform net.http_post(url := u, body := payload,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', s));
+end $$;
+revoke execute on function notify_edge(jsonb) from public, anon, authenticated;
+
+-- nouveau match -> notification à toute l'équipe
+create or replace function on_match_created() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform notify_edge(jsonb_build_object('type', 'new_match', 'match_id', new.id));
+  return new;
+end $$;
+drop trigger if exists trg_match_created on matches;
+create trigger trg_match_created after insert on matches for each row execute function on_match_created();
+
+-- quand des joueurs rejoignent : si le format est trop petit, on l'agrandit (jusqu'à 16 contre 16)
+create or replace function on_wish_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare cnt int; cur int; want int; f text;
+begin
+  select count(*) into cnt from wishes where match_id = new.match_id and dispo;
+  select split_part(formation, ' ', 1)::int into cur from matches where id = new.match_id;
+  want := least(16, greatest(5, ceil(cnt / 2.0)::int));
+  if want > cur then
+    f := case when want = 11 then '11 contre 11 (4-4-2)' else want || ' contre ' || want end;
+    update matches set formation = f, slots = '{}' where id = new.match_id;
+    perform notify_edge(jsonb_build_object('type', 'format_grow', 'match_id', new.match_id));
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_wish_change on wishes;
+create trigger trg_wish_change after insert or update on wishes for each row execute function on_wish_change();
+
+-- rappels tous les jours à 17h UTC (18h l'hiver / 19h l'été en France) pour les matchs du lendemain
+select cron.unschedule('rappels-veille') where exists (select 1 from cron.job where jobname = 'rappels-veille');
+select cron.schedule('rappels-veille', '0 17 * * *', $$ select notify_edge('{"type":"reminders"}'::jsonb) $$);
