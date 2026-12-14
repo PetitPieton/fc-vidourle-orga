@@ -41,10 +41,10 @@ async function render() {
   const u = me();
   $("#nav").innerHTML = u
     ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
-        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
+        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") || (k==="profile" && view==="about") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
     : `<a href="#login" role="button">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album};
-  const needAuth = ["team","next","compos","compo","profile","player","photos","album"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about};
+  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -53,8 +53,18 @@ async function render() {
 async function logout() { await sb.auth.signOut(); myId = null; db = {users: [], matches: []}; go("home"); }
 
 // ===== Accueil =====
+function about() {
+  $("#app").innerHTML = `<p><a href="#profile">← Retour au profil</a></p>` + welcomeHtml();
+}
 function home() {
-  $("#app").innerHTML = `<div class="card welcome"><img class="logo" src="logo.svg?v=5" alt="FC Vidourle">
+  $("#app").innerHTML = welcomeHtml() + `
+    <div class="card hero" style="margin-top:20px">
+      <h1>Trouve <em>ton</em> poste</h1>
+      <p class="mut">${QUIZ.length + SKILLS.length} petites mises en situation, à l'instinct. Pas de note, pas de classement : juste là où tu prends le plus de plaisir sur le terrain.</p>
+      <button onclick="startQuiz()">C'est parti !</button> <button class="ghost" onclick="go('login')">J'ai déjà un compte</button></div>`;
+}
+function welcomeHtml() {
+  return `<div class="card welcome"><img class="logo" src="logo.svg?v=5" alt="FC Vidourle">
       <div><h1>Bienvenue au <em>FC Vidourle</em> 👋</h1>
       <p>L'appli de notre équipe de foot loisir : on s'inscrit aux matchs en un clic, les équipes se font toutes seules en faisant tourner les postes,
       et chacun joue là où il prend du plaisir. Fini les messages à rallonge pour savoir qui vient !</p></div></div>
@@ -65,11 +75,7 @@ function home() {
       <div class="feat"><span class="ico">🔔</span><b>Rien à oublier</b><span class="mut">Notifications, rappel la veille, ajout à l'agenda et partage WhatsApp.</span></div>
       <div class="feat"><span class="ico">📸</span><b>Les souvenirs</b><span class="mut">Photos des matchs, votes fun de la soirée et album de fin de saison.</span></div>
       <div class="feat"><span class="ico">🚫</span><b>Pas de classement</b><span class="mut">Aucune note, aucun palmarès : on est là pour s'amuser.</span></div>
-    </div>
-    <div class="card hero" style="margin-top:20px">
-      <h1>Trouve <em>ton</em> poste</h1>
-      <p class="mut">${QUIZ.length + SKILLS.length} petites mises en situation, à l'instinct. Pas de note, pas de classement : juste là où tu prends le plus de plaisir sur le terrain.</p>
-      <button onclick="startQuiz()">C'est parti !</button> <button class="ghost" onclick="go('login')">J'ai déjà un compte</button></div>`;
+    </div>`;
 }
 
 // ===== Test =====
@@ -721,7 +727,8 @@ function profile() {
     <div class="card"><h2>🔁 Mes postes secondaires</h2><p class="mut">Utile pour faire tourner les équipes :</p>
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
-    <p style="margin-top:16px" class="row"><button class="ghost" onclick="retake()">Repasser le test</button><button class="ghost" onclick="logout()">Se déconnecter</button></p></div>`;
+    <p style="margin-top:16px" class="row"><button class="ghost" onclick="retake()">Repasser le test</button><button class="ghost" onclick="logout()">Se déconnecter</button></p></div>
+    <p style="text-align:center"><button class="ghost" onclick="go('about')">ℹ️ Infos sur l'appli</button></p>`;
   notifCard();
 }
 // Fiche d'un joueur (lecture seule)
