@@ -39,8 +39,8 @@ async function render() {
   const u = me();
   $("#nav").innerHTML = u
     ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
-        .map(([k, l, i]) => `<a class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") ? "on" : ""}" onclick="go('${k}')"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a class="out" onclick="logout()">Déconnexion</a>`
-    : `<a onclick="go('login')">Se connecter</a>`;
+        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
+    : `<a href="#login" role="button">Se connecter</a>`;
   const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos};
   const needAuth = ["team","next","compos","compo","profile","player","photos"];
   let v = views[view] ? view : (u ? "team" : "home");

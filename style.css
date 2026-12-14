@@ -160,3 +160,8 @@ nav .ni{display:none}
   .install{bottom:calc(84px + env(safe-area-inset-bottom))}
   .gallery{grid-template-columns:repeat(3,1fr);gap:6px}
 }
+
+/* Appli : pas de sélection de texte ni de recherche Google au toucher */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,select{-webkit-user-select:text;user-select:text}
+nav a,button,.dot,tr[onclick],.brand,label{touch-action:manipulation}
