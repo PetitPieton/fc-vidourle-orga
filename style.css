@@ -181,3 +181,9 @@ nav a,button,.dot,tr[onclick],.brand,label{touch-action:manipulation}
 .stat b{display:block;font-family:"Baloo 2";font-size:30px;color:var(--acc2);line-height:1}
 .stat span{font-size:12px;color:var(--mut)}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}}
+.share{margin:4px 0 10px}
+a.btn{display:inline-block;text-decoration:none;text-align:center}
+a.btn.wa{background:linear-gradient(135deg,#5fe08a,#25a855);color:#06260f;box-shadow:0 8px 20px -8px rgba(37,168,85,.8)}
+.lastmin{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+button.danger{border-color:var(--bad);color:var(--bad)}
+.tag .av{width:22px;height:22px;font-size:11px;border-width:1px}

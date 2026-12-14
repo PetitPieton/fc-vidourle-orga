@@ -34,13 +34,16 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const p = await req.json().catch(() => ({}));
   const system = req.headers.get("x-notify-secret") === Deno.env.get("NOTIFY_SECRET");
+  let caller: { id: string } | null = null;
   if (!system) {
-    // appel depuis l'appli : seulement "teams", par l'organisateur ou un suppléant
+    // appel depuis l'appli : "teams" (organisateur / suppléant), "late" et "dropout" (le joueur lui-même)
     const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
     const { data: { user } } = await db.auth.getUser(token);
-    if (!user || p.type !== "teams") return new Response("interdit", { status: 403, headers: cors });
+    if (!user || !["teams", "late", "dropout"].includes(p.type)) return new Response("interdit", { status: 403, headers: cors });
+    caller = user;
     const { data: m } = await db.from("matches").select("created_by, deputies").eq("id", p.match_id).single();
-    if (!m || (m.created_by !== user.id && !(m.deputies || []).includes(user.id))) return new Response("interdit", { status: 403, headers: cors });
+    if (!m) return new Response("interdit", { status: 403, headers: cors });
+    if (p.type === "teams" && m.created_by !== user.id && !(m.deputies || []).includes(user.id)) return new Response("interdit", { status: 403, headers: cors });
   }
   let sent = 0;
   if (p.type === "reminders") {
@@ -62,6 +65,14 @@ Deno.serve(async (req) => {
       sent = await send(all.filter((u) => u !== m.created_by), "⚽ Nouveau match !", `${fmtDate(m.date)}${at(m)} · ${m.formation}. Rejoins-le dans l'appli !`, url);
     if (p.type === "format_grow")
       sent = await send(joined, "📈 Le match grandit !", `On est ${joined.length + guests} : ça passe en ${m.formation} le ${fmtDate(m.date)}.`, url);
+    if (p.type === "late" || p.type === "dropout") {
+      const { data: me } = await db.from("profiles").select("name").eq("id", caller!.id).single();
+      const managers = [m.created_by, ...(m.deputies || [])].filter((u: string) => u && u !== caller!.id);
+      const left = joined.filter((u) => u !== caller!.id).length + guests;
+      sent = p.type === "late"
+        ? await send(managers, "⏰ Retard annoncé", `${me?.name || "Un joueur"} sera en retard (~${Number(p.minutes) || "?"} min) pour le match du ${fmtDate(m.date)}.`, url)
+        : await send(managers, "❌ Désistement", `${me?.name || "Un joueur"} ne peut plus venir le ${fmtDate(m.date)}. Il reste ${left} inscrit(s) : pense à refaire les équipes.`, url);
+    }
     if (p.type === "teams")
       sent = await send(joined, "📋 Les équipes sont prêtes !", `Va voir ton équipe et ton poste pour le ${fmtDate(m.date)}.`, url);
   }

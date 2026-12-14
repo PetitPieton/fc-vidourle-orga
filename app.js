@@ -10,7 +10,7 @@ async function loadAll() {
   db.votes = v.error ? [] : v.data;
   db.users = p.data;
   db.matches = m.data.map(x => ({...x, slots: x.slots.map(s => s || null), wishes: {}}));
-  w.data.forEach(x => { const mm = db.matches.find(y => y.id === x.match_id); if (mm) mm.wishes[x.user_id] = {dispo: x.dispo, pos: x.pos}; });
+  w.data.forEach(x => { const mm = db.matches.find(y => y.id === x.match_id); if (mm) mm.wishes[x.user_id] = {dispo: x.dispo, pos: x.pos, late: x.late}; });
 }
 // Crée le profil à la première connexion (à partir du test passé à l'inscription)
 async function ensureProfile(user) {
@@ -41,10 +41,10 @@ async function render() {
   const u = me();
   $("#nav").innerHTML = u
     ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
-        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
+        .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
     : `<a href="#login" role="button">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos};
-  const needAuth = ["team","next","compos","compo","profile","player","photos"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album};
+  const needAuth = ["team","next","compos","compo","profile","player","photos","album"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -248,7 +248,7 @@ function pitchHtml(m, L, team, edit) {
     const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>${u.guest ? '<span class="gst">👋</span>' : ""}`;
     return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
       ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
-      <div class="nm">${u ? esc(u.name) : "—"}</div></div>`;
+      <div class="nm">${u ? (gone(u, m) ? "❌ " : m.wishes?.[u.id]?.late ? "⏰ " : "") + esc(u.name) : "—"}</div></div>`;
   }).join("")}</div><div style="text-align:center;margin-top:10px">${teamTraits(m, team)}</div></div>`;
 }
 // Page "avant de rejoindre"
@@ -329,6 +329,8 @@ function compo(id) {
     ${mgr ? `<div class="row"><button onclick="autoCompo('${id}')" ${enough ? "" : "disabled"}>⚡ Équipes auto (rotation)</button>
     <button class="ghost" onclick="notifyTeams('${id}')" ${m.slots.some(Boolean) ? "" : "disabled"}>📣 Prévenir : équipes prêtes</button><button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
     ${whenWhere(m)}
+    <div class="row share"><a class="btn small wa" href="${waLink(m)}" target="_blank" rel="noopener">💬 Partager sur WhatsApp</a>
+      <button class="small ghost" onclick="calMenu('${id}')">📅 Ajouter à mon agenda</button></div>
     ${mgr ? `<details class="mut" style="margin-bottom:8px"><summary style="cursor:pointer">✏️ Modifier l'heure / le lieu</summary><div class="row" style="margin-top:8px">
       <input id="etm" type="time" value="${m.time ? m.time.slice(0, 5) : ""}" style="width:auto;margin:0"><input id="epl" value="${esc(m.place || "")}" placeholder="📍 Lieu" style="flex:1;margin:0">
       <button class="small" onclick="saveWhere('${id}')">Enregistrer</button></div></details>` : ""}
@@ -341,7 +343,11 @@ function compo(id) {
     <div class="card">${joined(u, m) ? `<div class="row"><b>✅ Tu es inscrit.</b> <span class="mut">Poste que je veux jouer :</span>
       <select id="p" style="width:auto;margin:0"><option value="">Peu importe</option>${opts.map(p => `<option value="${p}" ${w.pos === p ? "selected" : ""}>${POS[p]}${p === u.main ? " (prédilection)" : u.secondary.includes(p) ? " (secondaire)" : ""}</option>`).join("")}</select>
       <button class="small" onclick="saveWish('${id}')">Enregistrer</button><span id="ok" class="mut"></span>
-      <button class="small ghost" onclick="if(confirm('Te désinscrire de ce match ?'))joinMatch('${id}',false)">Me désinscrire</button></div>`
+      </div>
+      ${m.date >= today() ? `<div class="row lastmin"><span class="mut">Imprévu ?</span>
+        <select style="width:auto;margin:0" onchange="if(this.value)sayLate('${id}',+this.value)"><option value="">⏰ Je serai en retard…</option>${[5, 10, 15, 20, 30, 45].map(n => `<option value="${n}" ${w.late === n ? "selected" : ""}>~${n} min</option>`).join("")}</select>
+        ${w.late ? `<button class="small ghost" onclick="sayLate('${id}',null)">Finalement à l'heure</button>` : ""}
+        <button class="small ghost danger" onclick="dropOut('${id}')">❌ Je ne peux plus venir</button></div>` : ""}`
       : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>
     <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
     ${votesHtml(m)}
@@ -352,7 +358,7 @@ function compo(id) {
     <div class="grid2"><div class="card" id="picker"><p class="mut">${edit ? "Clique sur un poste du terrain pour choisir un joueur." : mgr ? "Les équipes pourront être faites quand il y aura assez d'inscrits." : "Seuls l'organisateur et ses suppléants peuvent faire les équipes."}</p></div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">👥 Inscrits (${players.length})</h3>
       ${joined(u, m) ? `<button class="small ghost" onclick="askGuests('${id}')">+ Ajouter des invités</button>` : ""}</div>
-      <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
+      <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${m.wishes?.[x.id]?.late ? "⏰ " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.late ? ` <i>(retard ~${m.wishes[x.id].late} min)</i>` : ""}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
   loadGallery(id);
 }
 async function setFormat(id, f) {
@@ -416,6 +422,60 @@ async function saveWhere(id) {
   const patch = {time: $("#etm").value || null, place: $("#epl").value.trim() || null};
   fail((await sb.from("matches").update(patch).eq("id", id)).error);
   Object.assign(db.matches.find(x => x.id === id), patch); compo(id);
+}
+
+// ===== Partage WhatsApp =====
+const SITE = location.origin + location.pathname;
+function waLink(m) {
+  const L = layout(m), team = t => m.slots.map((id, i) => id && L[i]?.[3] === t ? `${L[i][0]} ${person(id)?.name || ""}` : null).filter(Boolean);
+  let txt = `⚽ *Match ${fmtDate(m.date)}*${m.time ? " à " + m.time.slice(0, 5).replace(":", "h") : ""}\n` +
+    (m.place ? `📍 ${m.place}\n` : "") + `${m.formation} · 👥 ${people(m).length} inscrit(s)\n`;
+  if (m.slots.some(Boolean)) txt += `\n🟠 *Équipe A* : ${team("A").join(", ")}\n🔵 *Équipe B* : ${team("B").join(", ")}\n` + (m.bibs ? `🦺 Chasubles : équipe ${m.bibs}\n` : "");
+  txt += `\n👉 ${SITE}#compo/${m.id}`;
+  return "https://wa.me/?text=" + encodeURIComponent(txt);
+}
+
+// ===== Agenda =====
+function matchTimes(m) {
+  const start = new Date(`${m.date}T${(m.time || "19:00").slice(0, 5)}:00`); // heure locale (France)
+  return [start, new Date(start.getTime() + 90 * 60000)];
+}
+const icsDate = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+function calMenu(id) {
+  const m = db.matches.find(x => x.id === id), [a, b] = matchTimes(m), title = "⚽ Match FC Vidourle (" + m.formation + ")";
+  const details = "Page du match : " + SITE + "#compo/" + m.id;
+  const g = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) + "&dates=" + icsDate(a) + "/" + icsDate(b) +
+    "&details=" + encodeURIComponent(details) + "&location=" + encodeURIComponent(m.place || "");
+  const d = document.createElement("div"); d.className = "modal"; d.onclick = e => e.target === d && d.remove();
+  d.innerHTML = `<div class="card"><h2>📅 Ajouter à mon agenda</h2><div style="display:grid;gap:10px">
+    <a class="btn" href="${g}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">Google Agenda</a>
+    <button onclick="downloadIcs('${id}')">iPhone / Outlook / autre (.ics)</button>
+    <button class="ghost" onclick="this.closest('.modal').remove()">Fermer</button></div></div>`;
+  document.body.appendChild(d);
+}
+function downloadIcs(id) {
+  const m = db.matches.find(x => x.id === id), [a, b] = matchTimes(m);
+  const esc2 = t => String(t).replace(/[,;\\]/g, c => "\\" + c);
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FC Vidourle//Orga//FR", "BEGIN:VEVENT", "UID:" + m.id + "@fcvidourle",
+    "DTSTAMP:" + icsDate(new Date()), "DTSTART:" + icsDate(a), "DTEND:" + icsDate(b), "SUMMARY:" + esc2("⚽ Match FC Vidourle (" + m.formation + ")"),
+    "LOCATION:" + esc2(m.place || ""), "DESCRIPTION:" + esc2("Page du match : " + SITE + "#compo/" + m.id),
+    "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", "DESCRIPTION:Match dans 2h", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const url = URL.createObjectURL(new Blob([ics], {type: "text/calendar"}));
+  const l = document.createElement("a"); l.href = url; l.download = "match-" + m.date + ".ics"; l.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ===== Imprévus de dernière minute =====
+const gone = (u, m) => !u.guest && !joined(u, m); // placé dans une équipe mais désinscrit
+async function sayLate(id, min) {
+  fail((await sb.from("wishes").update({late: min}).match({match_id: id, user_id: myId})).error);
+  if (min) sb.functions.invoke("notify", {body: {type: "late", match_id: id, minutes: min}});
+  await loadAll(); compo(id);
+}
+async function dropOut(id) {
+  if (!confirm("Tu ne peux plus venir ? L'organisateur sera prévenu.")) return;
+  await sb.functions.invoke("notify", {body: {type: "dropout", match_id: id}});
+  await joinMatch(id, false);
 }
 
 // ===== Votes fun après le match =====
@@ -518,11 +578,56 @@ function lightbox(url) {
 }
 function photos() {
   const list = [...db.matches].filter(m => m.date <= today()).sort((a, b) => b.date.localeCompare(a.date));
-  $("#app").innerHTML = `<h1>📸 Galerie</h1>` + (list.length ? list.map(m => `<div class="card"><div class="row" style="justify-content:space-between">
+  const seasons = [...new Set(db.matches.filter(m => m.date <= today()).map(m => seasonOf(m.date)))].sort().reverse();
+  $("#app").innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:14px"><h1 style="margin:0">📸 Galerie</h1>
+    <div class="row">${seasons.map(y => `<button class="small" onclick="go('album','${y}')">📖 Album ${y}-${y + 1}</button>`).join("")}</div></div>` + (list.length ? list.map(m => `<div class="card"><div class="row" style="justify-content:space-between">
     <h3 style="margin:0;cursor:pointer" onclick="go('compo','${m.id}')">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""}</h3>
     <label class="btn small" style="color:#3a1a10;padding:7px 14px;font-size:13px">+ Ajouter<input type="file" accept="image/*" multiple style="display:none" onchange="uploadPhotos('${m.id}',this.files)"></label></div>
     <div class="gallery" id="gal-${m.id}"><span class="mut">Chargement…</span></div></div>`).join("") : '<div class="card"><p class="mut">Aucun match joué pour l\'instant.</p></div>');
   list.forEach(m => loadGallery(m.id));
+}
+
+// ===== Album de fin de saison (saison = 1er août -> 31 juillet) =====
+const seasonOf = d => { const [y, mo] = d.split("-").map(Number); return mo >= 8 ? y : y - 1; };
+async function album(arg) {
+  const y = +arg || seasonOf(today());
+  const ms = db.matches.filter(m => m.date <= today() && seasonOf(m.date) === y).sort((a, b) => a.date.localeCompare(b.date));
+  const ppl = new Set(), guests = new Set(); let goals = 0;
+  ms.forEach(m => { people(m).forEach(x => (x.guest ? guests : ppl).add(x.guest ? x.name : x.id)); });
+  const fmt = {}; ms.forEach(m => fmt[m.formation] = (fmt[m.formation] || 0) + 1);
+  const topFmt = Object.entries(fmt).sort((a, b) => b[1] - a[1])[0];
+  // trophées de la saison par catégorie (ceux qui ont gagné au moins un vote)
+  const tro = {};
+  ms.forEach(m => { for (const k of Object.keys(VOTE_CATS)) {
+    const c = {}; votesOf(m).filter(v => v.category === k).forEach(v => c[v.target] = (c[v.target] || 0) + 1);
+    const mx = Math.max(0, ...Object.values(c));
+    if (mx) Object.keys(c).filter(t => c[t] === mx).forEach(t => { (tro[k] ||= {})[t] = (tro[k][t] || 0) + 1; });
+  }});
+  const always = [...ppl].filter(id => ms.length > 2 && ms.every(m => joined({id}, m)));
+  const tile = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+  $("#app").innerHTML = `<p><a href="#photos">← Retour à la galerie</a></p>
+    <div class="card hero"><img class="logo" src="logo.svg?v=5" alt="" style="width:110px"><h1>Album <em>${y}-${y + 1}</em></h1>
+      <p class="mut">Une saison de foot entre potes, en souvenirs.</p></div>
+    <div class="card"><div class="stats">${tile(ms.length, "matchs joués")}${tile(ppl.size, "joueurs")}${tile(guests.size, "invités")}${tile(topFmt ? topFmt[0].split(" ")[0] + "v" + topFmt[0].split(" ")[0] : "—", "format préféré")}</div></div>
+    ${always.length ? `<div class="card"><h2>💯 Jamais absents</h2><p class="mut">Présents à tous les matchs de la saison, chapeau !</p>${always.map(id => `<span class="tag sec">${avHtml(person(id))} ${nameOf(id)}</span>`).join("")}</div>` : ""}
+    <div class="card"><h2>🏆 Les trophées de la saison</h2>${Object.keys(tro).length ? Object.entries(VOTE_CATS).filter(([k]) => tro[k]).map(([k, label]) =>
+      `<div style="margin:10px 0"><b>${label}</b><br>${Object.entries(tro[k]).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<span class="tag">${nameOf(t)}${n > 1 ? " × " + n : ""}</span>`).join("")}</div>`).join("")
+      : '<p class="mut">Pas encore de votes cette saison.</p>'}</div>
+    <div class="card"><h2>📸 Les photos</h2><div class="gallery" id="album-gal"><span class="mut">Chargement…</span></div></div>
+    <div class="card"><h2>📅 Tous les matchs</h2>${ms.map(m => {
+      const g = Object.entries(votesOf(m).filter(v => v.category === "geste").reduce((c, v) => (c[v.target] = (c[v.target] || 0) + 1, c), {})).sort((a, b) => b[1] - a[1])[0];
+      return `<p style="cursor:pointer" onclick="go('compo','${m.id}')"><b>${fmtDate(m.date)}</b> · ${m.formation} · 👥 ${people(m).length}${g ? ` · 🎩 ${nameOf(g[0])}` : ""}</p>`;
+    }).join("") || '<p class="mut">Aucun match.</p>'}</div>`;
+  // photos de toute la saison
+  const el = $("#album-gal"), all = [];
+  for (const m of ms) {
+    const {data} = await sb.storage.from(BUCKET).list(m.id, {sortBy: {column: "created_at", order: "asc"}});
+    (data || []).filter(f => f.name.endsWith(".jpg")).forEach(f => all.push(m.id + "/" + f.name));
+  }
+  if (!el) return;
+  if (!all.length) return el.innerHTML = '<span class="mut">Pas de photo cette saison.</span>';
+  const signed = (await sb.storage.from(BUCKET).createSignedUrls(all, 3600)).data || [];
+  el.innerHTML = signed.map(x => `<div class="ph"><img src="${x.signedUrl}" loading="lazy" onclick="lightbox('${x.signedUrl}')"></div>`).join("");
 }
 
 // ===== Équilibrage : répartir les profils de jeu entre A et B =====

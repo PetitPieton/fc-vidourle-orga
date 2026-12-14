@@ -211,3 +211,8 @@ create policy "votes ajout" on votes for insert to authenticated with check (
 create policy "votes maj" on votes for update to authenticated using (voter = auth.uid()) with check (voter = auth.uid() and target <> auth.uid());
 create policy "votes suppression" on votes for delete to authenticated using (voter = auth.uid());
 grant select, insert, update, delete on votes to authenticated;
+
+-- =====================================================================
+-- Mise à jour : retard de dernière minute
+-- =====================================================================
+alter table wishes add column if not exists late int;
