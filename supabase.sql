@@ -64,3 +64,13 @@ drop policy if exists "matchs delete" on matches;
 create policy "matchs insert" on matches for insert to authenticated with check (created_by = auth.uid());
 create policy "matchs update" on matches for update to authenticated using (created_by = auth.uid() or auth.uid() = any(deputies));
 create policy "matchs delete" on matches for delete to authenticated using (created_by = auth.uid() or auth.uid() = any(deputies));
+
+-- Mise à jour : chasubles
+alter table matches add column if not exists bibs text;
+alter table matches add column if not exists bibs_by uuid references auth.users;
+
+-- Mise à jour : galerie photos (stockage Supabase privé)
+insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
+create policy "photos lecture" on storage.objects for select to authenticated using (bucket_id = 'photos');
+create policy "photos ajout" on storage.objects for insert to authenticated with check (bucket_id = 'photos');
+create policy "photos suppression perso" on storage.objects for delete to authenticated using (bucket_id = 'photos' and owner = auth.uid());

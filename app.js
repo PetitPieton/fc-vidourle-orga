@@ -38,11 +38,11 @@ async function render() {
   const [view, arg] = location.hash.slice(1).split("/");
   const u = me();
   $("#nav").innerHTML = u
-    ? [["team","Équipe"],["next","Prochain match"],["compos","Compositions"],["profile","Mon profil"]]
+    ? [["team","Équipe"],["next","Prochain match"],["compos","Matchs"],["photos","Photos"],["profile","Mon profil"]]
         .map(([k, l]) => `<a class="${view===k?"on":""}" onclick="go('${k}')">${l}</a>`).join("") + `<a onclick="logout()">Déconnexion</a>`
     : `<a onclick="go('login')">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player};
-  const needAuth = ["team","next","compos","compo","profile","player"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos};
+  const needAuth = ["team","next","compos","compo","profile","player","photos"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -241,7 +241,7 @@ function pitchHtml(m, L, team, edit) {
     return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
       ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
       <div class="nm">${u ? esc(u.name) : "—"}</div></div>`;
-  }).join("")}</div></div>`;
+  }).join("")}</div><div style="text-align:center;margin-top:10px">${teamTraits(m, team)}</div></div>`;
 }
 // Page "avant de rejoindre"
 function lobby(m) {
@@ -296,15 +296,21 @@ function compo(id) {
     ${mgr ? `<p class="mut">Format : <select style="width:auto;margin:0" onchange="setFormat('${id}',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
       · Suppléants : ${[0, 1].map(k => `<select style="width:auto;margin:0" onchange="setDeputy('${id}',${k},this.value)"><option value="">—</option>${others.map(x => `<option value="${x.id}" ${(m.deputies || [])[k] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`).join(" ")}</p>` : ""}
     ${!enough ? `<p class="err">⏳ ${players.length}/${MIN_PLAYERS} inscrits : il faut au moins ${MIN_PLAYERS} joueurs (5 contre 5) pour faire les équipes.</p>` : ""}
-    <p class="legend mut"><span>🟢 poste de prédilection / souhaité</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span></p></div>
+    <p class="legend mut"><span>🟢 poste de prédilection / souhaité</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span></p>
+    <p class="legend mut">Sous chaque terrain : ${Object.entries(TRAIT_ICO).map(([k, v]) => `<span>${v} ${k}</span>`).join("")} — les équipes auto les répartissent équitablement.</p></div>
     <div class="card">${joined(u, m) ? `<div class="row"><b>✅ Tu es inscrit.</b> <span class="mut">Poste que je veux jouer :</span>
       <select id="p" style="width:auto;margin:0"><option value="">Peu importe</option>${opts.map(p => `<option value="${p}" ${w.pos === p ? "selected" : ""}>${POS[p]}${p === u.main ? " (prédilection)" : u.secondary.includes(p) ? " (secondaire)" : ""}</option>`).join("")}</select>
       <button class="small" onclick="saveWish('${id}')">Enregistrer</button><span id="ok" class="mut"></span>
       <button class="small ghost" onclick="if(confirm('Te désinscrire de ce match ?'))joinMatch('${id}',false)">Me désinscrire</button></div>`
       : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>
     <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
+    ${bibsHtml(m, mgr)}
+    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📸 Photos du match</h3>
+      <label class="btn small" style="color:#3a1a10;padding:7px 14px;font-size:13px">+ Ajouter des photos<input type="file" accept="image/*" multiple style="display:none" onchange="uploadPhotos('${id}',this.files)"></label></div>
+      <div class="gallery" id="gal-${id}"><span class="mut">Chargement…</span></div></div>
     <div class="grid2"><div class="card" id="picker"><p class="mut">${edit ? "Clique sur un poste du terrain pour choisir un joueur." : mgr ? "Les équipes pourront être faites quand il y aura assez d'inscrits." : "Seuls l'organisateur et ses suppléants peuvent faire les équipes."}</p></div>
     <div class="card"><h3>👥 Inscrits (${players.length})</h3>${players.map(x => `<span class="tag">${esc(x.name)} · ${x.main}${m.wishes[x.id].pos ? " → veut " + m.wishes[x.id].pos : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}</span>`).join("") || '<span class="mut">—</span>'}</div></div>`;
+  loadGallery(id);
 }
 async function setFormat(id, f) {
   const m = db.matches.find(x => x.id === id);
@@ -354,8 +360,117 @@ async function autoCompo(id) {
   pairs.sort((a, b) => b.s - a.s);
   const slots = L.map(() => null), taken = new Set();
   for (const p of pairs) if (!slots[p.i] && !taken.has(p.u)) { slots[p.i] = p.u; taken.add(p.u); }
+  balance(slots, L.length / 2);
   m.slots = slots; compo(id); await saveSlots(m);
 }
+// ===== Galerie photos (Supabase Storage, dossier par match) =====
+const BUCKET = "photos";
+async function loadGallery(matchId) {
+  const el = document.getElementById("gal-" + matchId); if (!el) return;
+  const {data, error} = await sb.storage.from(BUCKET).list(matchId, {sortBy: {column: "created_at", order: "desc"}});
+  if (error) return el.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  const files = (data || []).filter(f => f.name.endsWith(".jpg"));
+  const paths = files.map(f => matchId + "/" + f.name);
+  const signed = paths.length ? (await sb.storage.from(BUCKET).createSignedUrls(paths, 3600)).data || [] : [];
+  el.innerHTML = files.length ? files.map((f, k) => {
+    const path = paths[k], url = signed[k]?.signedUrl || "";
+    const mine = f.name.split("_")[1]?.startsWith(myId);
+    return `<div class="ph"><img src="${url}" loading="lazy" onclick="lightbox('${url}')">${mine ? `<button class="small ghost" title="Supprimer" onclick="delPhoto('${matchId}','${path}')">✕</button>` : ""}</div>`;
+  }).join("") : '<span class="mut">Pas encore de photo. Ajoute les tiennes !</span>';
+}
+// redimensionne (1600 px max) avant l'envoi pour rester léger
+function shrink(file, max = 1600) {
+  return new Promise((ok, ko) => {
+    const img = new Image();
+    img.onload = () => {
+      const r = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+      c.toBlob(ok, "image/jpeg", 0.82);
+    };
+    img.onerror = ko; img.src = URL.createObjectURL(file);
+  });
+}
+async function uploadPhotos(matchId, files) {
+  const el = document.getElementById("gal-" + matchId);
+  for (const [i, f] of [...files].entries()) {
+    if (el) el.insertAdjacentHTML("afterbegin", `<span class="mut" id="up${i}">Envoi ${i + 1}/${files.length}…</span>`);
+    const blob = await shrink(f);
+    const {error} = await sb.storage.from(BUCKET).upload(`${matchId}/${Date.now()}_${myId}.jpg`, blob, {contentType: "image/jpeg"});
+    if (error) { alert("Erreur d'envoi : " + error.message); break; }
+  }
+  loadGallery(matchId);
+}
+async function delPhoto(matchId, path) {
+  if (!confirm("Supprimer cette photo ?")) return;
+  fail((await sb.storage.from(BUCKET).remove([path])).error); loadGallery(matchId);
+}
+function lightbox(url) {
+  const d = document.createElement("div"); d.className = "modal"; d.onclick = () => d.remove();
+  d.innerHTML = `<img src="${url}" style="max-width:95vw;max-height:90vh;border-radius:14px;box-shadow:var(--shadow)">`;
+  document.body.appendChild(d);
+}
+function photos() {
+  const list = [...db.matches].filter(m => m.date <= today()).sort((a, b) => b.date.localeCompare(a.date));
+  $("#app").innerHTML = `<h1>📸 Galerie</h1>` + (list.length ? list.map(m => `<div class="card"><div class="row" style="justify-content:space-between">
+    <h3 style="margin:0;cursor:pointer" onclick="go('compo','${m.id}')">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""}</h3>
+    <label class="btn small" style="color:#3a1a10;padding:7px 14px;font-size:13px">+ Ajouter<input type="file" accept="image/*" multiple style="display:none" onchange="uploadPhotos('${m.id}',this.files)"></label></div>
+    <div class="gallery" id="gal-${m.id}"><span class="mut">Chargement…</span></div></div>`).join("") : '<div class="card"><p class="mut">Aucun match joué pour l\'instant.</p></div>');
+  list.forEach(m => loadGallery(m.id));
+}
+
+// ===== Équilibrage : répartir les profils de jeu entre A et B =====
+// On échange des joueurs placés au même poste dans les deux équipes (le poste reste bon), pour équilibrer les traits.
+const traitsOf = id => Object.entries(db.users.find(u => u.id === id)?.traits || {}).filter(([k]) => k !== "Pied fort").map(([k, v]) => k + ":" + v);
+function imbalance(slots, n) {
+  const c = {};
+  slots.forEach((id, i) => id && traitsOf(id).forEach(t => c[t] = (c[t] || 0) + (i < n ? 1 : -1)));
+  const cnt = slots.slice(0, n).filter(Boolean).length - slots.slice(n).filter(Boolean).length;
+  return Object.values(c).reduce((a, v) => a + Math.abs(v), 0) + Math.abs(cnt) * 3;
+}
+function balance(slots, n) {
+  let best = imbalance(slots, n), improved = true;
+  while (improved) {
+    improved = false;
+    for (let i = 0; i < n; i++) {
+      [slots[i], slots[i + n]] = [slots[i + n], slots[i]];
+      const v = imbalance(slots, n);
+      if (v < best) { best = v; improved = true; } else [slots[i], slots[i + n]] = [slots[i + n], slots[i]];
+    }
+  }
+}
+// petit résumé des profils d'une équipe, affiché sous le terrain
+const KEY_TRAITS = {"Vitesse":"Explosif","Physique":"Gros réservoir","Dribble":"Provocateur","Tir":"Frappe de loin","Passe":"Jeu long","Duels":"Costaud"};
+const TRAIT_ICO = {"Explosif":"⚡","Gros réservoir":"🔋","Provocateur":"🪄","Frappe de loin":"🚀","Jeu long":"🎯","Costaud":"💪"};
+function teamTraits(m, team) {
+  const L = layout(m), c = {};
+  m.slots.forEach((id, i) => {
+    if (!id || L[i]?.[3] !== team) return;
+    const t = db.users.find(u => u.id === id)?.traits || {};
+    for (const [k, v] of Object.entries(KEY_TRAITS)) if (t[k] === v) c[v] = (c[v] || 0) + 1;
+  });
+  return Object.keys(TRAIT_ICO).map(v => `<span class="tag" title="${v}">${TRAIT_ICO[v]} ${c[v] || 0}</span>`).join("");
+}
+
+// ===== Chasubles =====
+const bibsCount = id => db.matches.filter(m => m.date < today() && m.bibs_by === id).length;
+function bibsHtml(m, mgr) {
+  const players = db.users.filter(x => joined(x, m));
+  const sugg = [...players].sort((a, b) => bibsCount(a.id) - bibsCount(b.id))[0];
+  if (!mgr) return `<div class="card"><h3>🦺 Chasubles</h3><p>${m.bibs ? `L'<b>équipe ${m.bibs}</b> porte les chasubles.` : '<span class="mut">Pas encore décidé.</span>'}
+    ${m.bibs_by ? `<br>C'est <b>${nameOf(m.bibs_by)}</b> qui les ramène et les lave${m.bibs_by === myId ? " — n'oublie pas ! 😄" : "."}` : ""}</p></div>`;
+  return `<div class="card"><h3>🦺 Chasubles</h3><div class="row">
+    <span class="mut">Équipe en chasubles :</span><select style="width:auto;margin:0" onchange="setBibs('${m.id}',{bibs:this.value||null})">
+      <option value="">—</option><option ${m.bibs === "A" ? "selected" : ""}>A</option><option ${m.bibs === "B" ? "selected" : ""}>B</option></select>
+    <span class="mut">Qui les ramène et les lave :</span><select style="width:auto;margin:0" onchange="setBibs('${m.id}',{bibs_by:this.value||null})">
+      <option value="">—</option>${players.map(x => `<option value="${x.id}" ${m.bibs_by === x.id ? "selected" : ""}>${esc(x.name)} (${bibsCount(x.id)} fois)</option>`).join("")}</select>
+    ${sugg && !m.bibs_by ? `<button class="small ghost" onclick="setBibs('${m.id}',{bibs_by:'${sugg.id}'})">À son tour : ${esc(sugg.name)}</button>` : ""}</div></div>`;
+}
+async function setBibs(id, patch) {
+  const m = db.matches.find(x => x.id === id); Object.assign(m, patch);
+  fail((await sb.from("matches").update(patch).eq("id", id)).error); compo(id);
+}
+
 async function clearCompo(id) { const m = db.matches.find(x => x.id === id); m.slots.fill(null); compo(id); await saveSlots(m); }
 async function delMatch(id) { if (confirm("Supprimer ce match ?")) { fail((await sb.from("matches").delete().eq("id", id)).error); go("compos"); } }
 
@@ -431,6 +546,23 @@ function retake() {
     const u = db.users.find(x => x.id === id); Object.assign(u, pendingProfile); saveProfile(u);
     sessionStorage.removeItem("fcv_pending"); pendingProfile = null; window.answer = orig; go("profile"); } };
 }
+
+// ===== Installer comme une appli =====
+let installEvt = null;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; showInstall(); });
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+function showInstall() {
+  if (isStandalone() || localStorage.getItem("fcv_noinstall") || document.querySelector(".install")) return;
+  if (!installEvt && !isIOS()) return;
+  const d = document.createElement("div"); d.className = "install";
+  d.innerHTML = `<img src="icon-192.png" alt=""><div><b>Installe l'appli FC Vidourle</b><br><span class="mut">${installEvt ? "Accès en un clic depuis ton écran d'accueil." : "Appuie sur <b>Partager</b> ⎋ puis <b>« Sur l'écran d'accueil »</b>."}</span></div>
+    ${installEvt ? `<button class="small" onclick="doInstall()">Installer</button>` : ""}<button class="small ghost" onclick="localStorage.setItem('fcv_noinstall',1);this.parentNode.remove()">✕</button>`;
+  document.body.appendChild(d);
+}
+async function doInstall() { installEvt.prompt(); await installEvt.userChoice; installEvt = null; document.querySelector(".install")?.remove(); }
+setTimeout(showInstall, 1500);
 
 // Démarrage : reprend la session si déjà connecté
 (async () => {
