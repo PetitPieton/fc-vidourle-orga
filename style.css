@@ -201,3 +201,4 @@ button.danger{border-color:var(--bad);color:var(--bad)}
 .dots span.on{background:var(--acc2);width:22px;border-radius:8px}
 .card.admin{border-color:var(--acc)}
 @media(max-width:700px){.guide .row{flex-direction:row;justify-content:center}.guide .row > *{width:auto !important}}
+.cancelled{background:rgba(255,90,78,.15);border:1.5px solid var(--bad);color:#ffd0cb;border-radius:14px;padding:10px 14px;margin:10px 0}

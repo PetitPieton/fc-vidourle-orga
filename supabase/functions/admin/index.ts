@@ -10,10 +10,12 @@ Deno.serve(async (req) => {
   const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
   const { data: { user } } = await db.auth.getUser(token);
   if (!user) return json({ error: "non connecté" }, 401);
+  const body = await req.json().catch(() => ({}));
+  if (body.action === "delete_self") return removeMember(user.id, null);
+
   const { data: me } = await db.from("profiles").select("is_admin").eq("id", user.id).single();
   if (!me?.is_admin) return json({ error: "réservé aux administrateurs" }, 403);
-
-  const { action, user_id: target, value } = await req.json().catch(() => ({}));
+  const { action, user_id: target, value } = body;
   if (!target || target === user.id) return json({ error: "action impossible sur soi-même" }, 400);
 
   if (action === "set_admin") {
@@ -21,21 +23,30 @@ Deno.serve(async (req) => {
     return error ? json({ error: error.message }, 500) : json({ ok: true });
   }
 
-  if (action === "remove_member") {
-    // les matchs qu'il organisait passent à l'admin, on le retire des suppléants, des équipes et des votes reçus
-    await db.from("matches").update({ created_by: user.id }).eq("created_by", target);
-    const { data: ms } = await db.from("matches").select("id, deputies, slots, bibs_by");
-    for (const m of ms || []) {
-      const patch: Record<string, unknown> = {};
-      if ((m.deputies || []).includes(target)) patch.deputies = m.deputies.filter((d: string) => d !== target);
-      if ((m.slots || []).includes(target)) patch.slots = m.slots.map((s: string) => (s === target ? null : s));
-      if (m.bibs_by === target) patch.bibs_by = null;
-      if (Object.keys(patch).length) await db.from("matches").update(patch).eq("id", m.id);
-    }
-    await db.from("votes").delete().eq("target", target);
-    // la suppression du compte efface aussi son profil, ses inscriptions, ses invités, ses votes et ses abonnements
-    const { error } = await db.auth.admin.deleteUser(target);
-    return error ? json({ error: error.message }, 500) : json({ ok: true });
-  }
+  if (action === "remove_member") return removeMember(target, user.id);
   return json({ error: "action inconnue" }, 400);
 });
+
+// Retire un membre. heir = qui récupère ses matchs (l'admin qui le retire) ; null = suppression de son propre compte
+async function removeMember(target: string, heir: string | null) {
+  const { data: admins } = await db.from("profiles").select("id").eq("is_admin", true).neq("id", target);
+  const { data: ms } = await db.from("matches").select("id, created_by, deputies, slots, bibs_by");
+  for (const m of ms || []) {
+    const deputies = (m.deputies || []).filter((d: string) => d !== target);
+    const patch: Record<string, unknown> = {};
+    if (m.created_by === target) {
+      const next = heir || deputies[0] || admins?.[0]?.id;
+      if (!next) { await db.from("matches").delete().eq("id", m.id); continue; }
+      patch.created_by = next;
+    }
+    if (deputies.length !== (m.deputies || []).length || (patch.created_by && deputies.includes(patch.created_by)))
+      patch.deputies = deputies.filter((d: string) => d !== patch.created_by);
+    if ((m.slots || []).includes(target)) patch.slots = m.slots.map((s: string) => (s === target ? null : s));
+    if (m.bibs_by === target) patch.bibs_by = null;
+    if (Object.keys(patch).length) await db.from("matches").update(patch).eq("id", m.id);
+  }
+  await db.from("votes").delete().eq("target", target);
+  // la suppression du compte efface aussi son profil, ses inscriptions, ses invités, ses votes et ses abonnements
+  const { error } = await db.auth.admin.deleteUser(target);
+  return error ? json({ error: error.message }, 500) : json({ ok: true });
+}

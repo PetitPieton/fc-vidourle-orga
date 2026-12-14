@@ -1,5 +1,7 @@
 // ===== Données partagées (Supabase) =====
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let recovering = false; // arrivée depuis le lien "mot de passe oublié"
+sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") recovering = true; });
 let db = {users: [], matches: [], guests: []}, myId = null;
 const me = () => db.users.find(u => u.id === myId);
 const fail = e => { if (e) { alert("Erreur : " + e.message); throw e; } };
@@ -167,7 +169,32 @@ function login() {
   $("#app").innerHTML = `<div class="card" style="max-width:440px;margin:auto"><h1>Connexion</h1>
     <label>Email</label><input id="em" type="email"><label>Mot de passe</label><input id="pw" type="password">
     <p class="err" id="er"></p><button onclick="doLogin()">Se connecter</button>
+    <p><a href="#" onclick="forgot();return false">Mot de passe oublié ?</a></p>
     <p class="mut">Pas encore de compte ? <a href="#home" style="color:var(--acc)">Passe d'abord le test</a>.</p></div>`;
+}
+async function forgot() {
+  const em = $("#em").value.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(em)) return $("#er").textContent = "Tape d'abord ton email dans le champ ci-dessus.";
+  const {error} = await sb.auth.resetPasswordForEmail(em, {redirectTo: location.origin + location.pathname});
+  $("#er").textContent = "";
+  $("#app").innerHTML = `<div class="card" style="max-width:440px;margin:auto"><h1>📧 Vérifie tes mails</h1>
+    <p class="mut">${error ? "Erreur : " + esc(error.message) : `Si un compte existe pour <b>${esc(em)}</b>, un lien pour choisir un nouveau mot de passe vient d'être envoyé. Pense à regarder dans les spams.`}</p>
+    <button class="ghost" onclick="login()">Retour à la connexion</button></div>`;
+}
+function newPassword() {
+  history.replaceState(null, "", location.pathname);
+  $("#app").innerHTML = `<div class="card" style="max-width:440px;margin:auto"><h1>🔑 Nouveau mot de passe</h1>
+    <label>Nouveau mot de passe (6 caractères min.)</label><input id="np" type="password">
+    <label>Confirmer</label><input id="np2" type="password">
+    <p class="err" id="er"></p><button onclick="saveNewPassword()">Enregistrer</button></div>`;
+}
+async function saveNewPassword() {
+  const pw = $("#np").value;
+  if (pw.length < 6) return $("#er").textContent = "Mot de passe trop court.";
+  if (pw !== $("#np2").value) return $("#er").textContent = "Les mots de passe ne correspondent pas.";
+  const {error} = await sb.auth.updateUser({password: pw});
+  if (error) return $("#er").textContent = error.message;
+  recovering = false; alert("✅ Mot de passe changé !"); go("team");
 }
 async function doLogin() {
   const {data, error} = await sb.auth.signInWithPassword({email: $("#em").value.trim().toLowerCase(), password: $("#pw").value});
@@ -178,8 +205,8 @@ async function doLogin() {
 }
 
 // ===== Équipe =====
-const played = id => db.matches.filter(m => m.date < today() && m.slots.includes(id)).length;
-const nextMatch = () => db.matches.filter(m => m.date >= today()).sort((a, b) => a.date.localeCompare(b.date))[0];
+const played = id => db.matches.filter(m => !m.cancelled && m.date < today() && m.slots.includes(id)).length;
+const nextMatch = () => db.matches.filter(m => !m.cancelled && m.date >= today()).sort((a, b) => a.date.localeCompare(b.date))[0];
 function team() {
   const nm = nextMatch();
   $("#app").innerHTML = `<div class="card"><h1>L'équipe (${db.users.length})</h1>
@@ -212,7 +239,7 @@ function slotsOf(m) {
   if (m.slots.length !== L.length) m.slots = L.map((_, i) => m.slots[i] || null);
   return L;
 }
-const posCount = (id, pos) => db.matches.filter(m => m.date < today()).reduce((n, m) => {
+const posCount = (id, pos) => db.matches.filter(m => !m.cancelled && m.date < today()).reduce((n, m) => {
   const L = layout(m); return n + m.slots.filter((s, i) => s === id && L[i]?.[0] === pos).length;
 }, 0);
 // le créateur et ses 2 suppléants sont les seuls à pouvoir modifier le match
@@ -238,7 +265,7 @@ function compos() {
     <div class="card"><h1>📅 Matchs</h1>${list.length ? `<table>${list.map(m => { slotsOf(m);
       const n = people(m).length;
       return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
-      <td>👥 ${n} inscrit(s)</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
+      <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} inscrit(s)`}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
 }
 async function newMatch() {
   const f = $("#fm").value, d1 = $("#dep1").value, d2 = $("#dep2").value;
@@ -271,7 +298,7 @@ function lobby(m) {
   $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p><div class="card hero">
     <h1>${fmtDate(m.date)}</h1>${whenWhere(m)}<p class="mut">${m.opp ? esc(m.opp) + " · " : ""}${m.formation} · 👥 ${n.length} inscrit(s)</p>
     <p>${n.map(u => avHtml(u)).join(" ") || '<span class="mut">Personne pour l\'instant, lance-toi !</span>'}</p>
-    <button onclick="askJoin('${m.id}')">🙋 Rejoindre le match</button></div>`;
+    ${m.cancelled ? `<div class="cancelled">🚫 <b>Match annulé</b>${m.cancel_reason ? " : " + esc(m.cancel_reason) : ""}</div>` : `<button onclick="askJoin('${m.id}')">🙋 Rejoindre le match</button>`}</div>`;
 }
 const guestRow = () => `<div class="row guest-row"><input placeholder="Prénom de l'invité" class="g-name">
   <select class="g-pos"><option value="">Poste : peu importe</option>${Object.entries(POS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
@@ -341,7 +368,8 @@ function compo(id) {
     <div class="card"><div class="row" style="justify-content:space-between">
     <h1 style="margin:0">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""} <span class="mut">(${m.formation})</span></h1>
     ${mgr ? `<div class="row"><button onclick="autoCompo('${id}')" ${enough ? "" : "disabled"}>⚡ Équipes auto (rotation)</button>
-    <button class="ghost" onclick="notifyTeams('${id}')" ${m.slots.some(Boolean) ? "" : "disabled"}>📣 Prévenir : équipes prêtes</button><button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
+    <button class="ghost" onclick="notifyTeams('${id}')" ${m.slots.some(Boolean) ? "" : "disabled"}>📣 Prévenir : équipes prêtes</button><button class="ghost" onclick="clearCompo('${id}')">Vider</button>${m.cancelled ? `<button class="ghost" onclick="cancelMatch('${id}',false)">↩️ Rétablir le match</button>` : `<button class="ghost danger" onclick="cancelMatch('${id}',true)">🚫 Annuler le match</button>`}<button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
+    ${m.cancelled ? `<div class="cancelled">🚫 <b>Match annulé</b>${m.cancel_reason ? " : " + esc(m.cancel_reason) : ""}</div>` : ""}
     ${whenWhere(m)}
     <div class="row share"><a class="btn small wa" href="${waLink(m)}" target="_blank" rel="noopener">💬 Partager sur WhatsApp</a>
       <button class="small ghost" onclick="calMenu('${id}')">📅 Ajouter à mon agenda</button></div>
@@ -374,6 +402,14 @@ function compo(id) {
       ${joined(u, m) ? `<button class="small ghost" onclick="askGuests('${id}')">+ Ajouter des invités</button>` : ""}</div>
       <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${m.wishes?.[x.id]?.late ? "⏰ " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.late ? ` <i>(retard ~${m.wishes[x.id].late} min)</i>` : ""}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
   loadGallery(id);
+}
+async function cancelMatch(id, yes) {
+  let reason = null;
+  if (yes) { reason = prompt("Annuler le match ? Tous les inscrits seront prévenus.\n\nRaison (facultatif, ex : pluie, terrain fermé) :"); if (reason === null) return; }
+  else if (!confirm("Rétablir ce match ?")) return;
+  fail((await sb.from("matches").update({cancelled: yes, cancel_reason: reason?.trim() || null}).eq("id", id)).error);
+  sb.functions.invoke("notify", {body: {type: yes ? "cancelled" : "restored", match_id: id}});
+  await loadAll(); compo(id);
 }
 async function setFormat(id, f) {
   const m = db.matches.find(x => x.id === id);
@@ -516,7 +552,7 @@ async function vote(mid, cat, target) {
 
 // ===== Statistiques perso =====
 function statsHtml(id) {
-  const past = db.matches.filter(m => m.date < today()).sort((a, b) => a.date.localeCompare(b.date));
+  const past = db.matches.filter(m => !m.cancelled && m.date < today()).sort((a, b) => a.date.localeCompare(b.date));
   const was = past.map(m => m.wishes?.[id]?.dispo === true);
   const pres = was.filter(Boolean).length;
   let cur = 0, best = 0, run = 0;
@@ -605,7 +641,7 @@ function photos() {
 const seasonOf = d => { const [y, mo] = d.split("-").map(Number); return mo >= 8 ? y : y - 1; };
 async function album(arg) {
   const y = +arg || seasonOf(today());
-  const ms = db.matches.filter(m => m.date <= today() && seasonOf(m.date) === y).sort((a, b) => a.date.localeCompare(b.date));
+  const ms = db.matches.filter(m => !m.cancelled && m.date <= today() && seasonOf(m.date) === y).sort((a, b) => a.date.localeCompare(b.date));
   const ppl = new Set(), guests = new Set(); let goals = 0;
   ms.forEach(m => { people(m).forEach(x => (x.guest ? guests : ppl).add(x.guest ? x.name : x.id)); });
   const fmt = {}; ms.forEach(m => fmt[m.formation] = (fmt[m.formation] || 0) + 1);
@@ -678,7 +714,7 @@ function teamTraits(m, team) {
 }
 
 // ===== Chasubles =====
-const bibsCount = id => db.matches.filter(m => m.date < today() && m.bibs_by === id).length;
+const bibsCount = id => db.matches.filter(m => !m.cancelled && m.date < today() && m.bibs_by === id).length;
 function bibsHtml(m, mgr) {
   const players = db.users.filter(x => joined(x, m));
   const sugg = [...players].sort((a, b) => bibsCount(a.id) - bibsCount(b.id))[0];
@@ -714,6 +750,7 @@ function profile() {
         <input type="file" accept="image/*" style="display:none" onchange="setAvatar(this.files[0])">
         <span class="tag" style="position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);white-space:nowrap">📷 Photo</span></label>
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
+      <p style="margin:6px 0 0"><a href="#" onclick="editName();return false">✏️ Modifier mon prénom</a></p>
       <p class="mut" style="margin:4px 0 0">Clique sur la photo pour la changer${u.avatar ? ` · <a href="#" onclick="setAvatarData(null);return false">retirer</a>` : ""}</p></div></div>
     ${profileHtml(u)}</div>
     ${statsHtml(u.id)}
@@ -729,7 +766,8 @@ function profile() {
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
     <p style="margin-top:16px" class="row"><button class="ghost" onclick="retake()">Repasser le test</button><button class="ghost" onclick="logout()">Se déconnecter</button></p></div>
-    <p style="text-align:center"><button class="ghost" onclick="go('about')">ℹ️ Infos sur l'appli</button></p>`;
+    <p style="text-align:center"><button class="ghost" onclick="go('about')">ℹ️ Infos sur l'appli</button></p>
+    <p style="text-align:center;margin-top:30px"><a href="#" class="mut" style="color:var(--bad)" onclick="deleteMe();return false">Supprimer mon compte</a></p>`;
   notifCard();
 }
 // Fiche d'un joueur (lecture seule)
@@ -760,6 +798,21 @@ async function removeMember(id) {
   if (typed === null) return;
   if (typed.trim().toLowerCase() !== u.name.trim().toLowerCase()) return alert("Le prénom ne correspond pas, rien n'a été supprimé.");
   if (await adminAct("remove_member", id)) { alert(`${u.name} a été retiré de l'équipe.`); go("team"); }
+}
+async function editName() {
+  const u = me(), n = prompt("Ton prénom / surnom :", u.name);
+  if (n === null || !n.trim() || n.trim() === u.name) return;
+  fail((await sb.from("profiles").update({name: n.trim().slice(0, 40)}).eq("id", myId)).error);
+  u.name = n.trim().slice(0, 40); render();
+}
+async function deleteMe() {
+  const t = prompt("Supprimer ton compte ?\n\nTon profil, tes inscriptions, tes invités et tes votes seront effacés définitivement. Les matchs que tu organises passeront à un suppléant.\n\nTape SUPPRIMER pour confirmer :");
+  if (t === null) return;
+  if (t.trim().toUpperCase() !== "SUPPRIMER") return alert("Rien n'a été supprimé.");
+  const {data, error} = await sb.functions.invoke("admin", {body: {action: "delete_self"}});
+  if (error || data?.error) return alert("Erreur : " + (data?.error || error.message));
+  await sb.auth.signOut(); myId = null; db = {users: [], matches: [], guests: []};
+  alert("Ton compte a été supprimé. À bientôt sur le terrain ! ⚽"); go("home");
 }
 let numPickOpen = false;
 async function setNumber(n) {
@@ -892,6 +945,8 @@ setTimeout(showInstall, 1500);
     <p class="mut">Renseigne l'URL et la clé de ton projet Supabase dans <b>config.js</b>.</p></div>`;
   const {data} = await sb.auth.getSession();
   if (data.session) await ensureProfile(data.session.user);
+  if (recovering && data.session) return newPassword();
+  if (location.hash.includes("access_token") || location.hash.includes("error_description")) history.replaceState(null, "", location.pathname);
   render();
   setTimeout(() => maybeGuide() || notifBanner(), 1500);
 })();

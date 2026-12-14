@@ -226,3 +226,9 @@ revoke update on profiles from authenticated;
 grant update (name, main, secondary, traits, number, avatar) on profiles to authenticated;
 -- le tout premier inscrit devient admin
 update profiles set is_admin = true where id = (select id from profiles order by created_at limit 1);
+
+-- =====================================================================
+-- Mise à jour : annulation d'un match
+-- =====================================================================
+alter table matches add column if not exists cancelled boolean not null default false;
+alter table matches add column if not exists cancel_reason text;

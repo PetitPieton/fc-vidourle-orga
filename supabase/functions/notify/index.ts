@@ -39,16 +39,16 @@ Deno.serve(async (req) => {
     // appel depuis l'appli : "teams" (organisateur / suppléant), "late" et "dropout" (le joueur lui-même)
     const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
     const { data: { user } } = await db.auth.getUser(token);
-    if (!user || !["teams", "late", "dropout"].includes(p.type)) return new Response("interdit", { status: 403, headers: cors });
+    if (!user || !["teams", "late", "dropout", "cancelled", "restored"].includes(p.type)) return new Response("interdit", { status: 403, headers: cors });
     caller = user;
     const { data: m } = await db.from("matches").select("created_by, deputies").eq("id", p.match_id).single();
     if (!m) return new Response("interdit", { status: 403, headers: cors });
-    if (p.type === "teams" && m.created_by !== user.id && !(m.deputies || []).includes(user.id)) return new Response("interdit", { status: 403, headers: cors });
+    if (["teams", "cancelled", "restored"].includes(p.type) && m.created_by !== user.id && !(m.deputies || []).includes(user.id)) return new Response("interdit", { status: 403, headers: cors });
   }
   let sent = 0;
   if (p.type === "reminders") {
     const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
-    const { data: ms } = await db.from("matches").select("id").eq("date", tomorrow);
+    const { data: ms } = await db.from("matches").select("id").eq("date", tomorrow).eq("cancelled", false);
     for (const { id } of ms || []) {
       const { m, joined, all, guests } = await matchInfo(id);
       const total = joined.length + guests;
@@ -73,6 +73,10 @@ Deno.serve(async (req) => {
         ? await send(managers, "⏰ Retard annoncé", `${me?.name || "Un joueur"} sera en retard (~${Number(p.minutes) || "?"} min) pour le match du ${fmtDate(m.date)}.`, url)
         : await send(managers, "❌ Désistement", `${me?.name || "Un joueur"} ne peut plus venir le ${fmtDate(m.date)}. Il reste ${left} inscrit(s) : pense à refaire les équipes.`, url);
     }
+    if (p.type === "cancelled")
+      sent = await send(joined.filter((u) => u !== caller?.id), "🚫 Match annulé", `Le match du ${fmtDate(m.date)} est annulé${m.cancel_reason ? " : " + m.cancel_reason : ""}.`, url);
+    if (p.type === "restored")
+      sent = await send(joined.filter((u) => u !== caller?.id), "✅ Match rétabli !", `Finalement le match du ${fmtDate(m.date)}${at(m)} a bien lieu. On t'attend !`, url);
     if (p.type === "teams")
       sent = await send(joined, "📋 Les équipes sont prêtes !", `Va voir ton équipe et ton poste pour le ${fmtDate(m.date)}.`, url);
   }
