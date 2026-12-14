@@ -13,7 +13,7 @@ jobs:
       - name: Ping Supabase
         run: |
           URL=$(curl -s https://raw.githubusercontent.com/${{ github.repository }}/main/config.js | grep -o 'https://[a-z0-9]*\.supabase\.co')
-          KEY=$(curl -s https://raw.githubusercontent.com/${{ github.repository }}/main/config.js | grep -o 'sb_publishable_[A-Za-z0-9_-]*')
+          KEY=$(curl -s https://raw.githubusercontent.com/${{ github.repository }}/main/config.js | grep -o 'sb_publishable_[A-Za-z0-9_-]\{10,\}' | head -1)
           RES=$(curl -s -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}')
           echo "Réponse : $RES"
           [ "$RES" = "1" ] || { echo "Supabase n'a pas répondu 1"; exit 1; }
