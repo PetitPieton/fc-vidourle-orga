@@ -9,6 +9,7 @@ const MIN_PLAYERS = 10;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 webpush.setVapidDetails("mailto:fcvidourle@example.invalid", Deno.env.get("VAPID_PUBLIC")!, Deno.env.get("VAPID_PRIVATE")!);
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info" };
+const at = (m: any) => (m.time ? " à " + String(m.time).slice(0, 5).replace(":", "h") : "") + (m.place ? " · " + m.place : "");
 const fmtDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
 
 async function send(userIds: string[], title: string, body: string, url = SITE) {
@@ -49,7 +50,7 @@ Deno.serve(async (req) => {
       const { m, joined, all, guests } = await matchInfo(id);
       const total = joined.length + guests;
       const url = SITE + "#compo/" + id;
-      sent += await send(joined, "⏰ Match demain !", `${m.formation}${m.opp ? " · " + m.opp : ""}. Prépare tes crampons 👟`, url);
+      sent += await send(joined, "⏰ Match demain !", `${m.formation}${at(m)}. Prépare tes crampons 👟`, url);
       if (total < MIN_PLAYERS)
         sent += await send(all.filter((u) => !joined.includes(u)), "🙏 Il manque du monde pour demain", `Encore ${MIN_PLAYERS - total} joueur(s) pour pouvoir jouer. Tu viens ?`, url);
     }
@@ -58,7 +59,7 @@ Deno.serve(async (req) => {
     if (!m) return new Response("match introuvable", { status: 404, headers: cors });
     const url = SITE + "#compo/" + m.id;
     if (p.type === "new_match")
-      sent = await send(all.filter((u) => u !== m.created_by), "⚽ Nouveau match !", `${fmtDate(m.date)} · ${m.formation}. Rejoins-le dans l'appli !`, url);
+      sent = await send(all.filter((u) => u !== m.created_by), "⚽ Nouveau match !", `${fmtDate(m.date)}${at(m)} · ${m.formation}. Rejoins-le dans l'appli !`, url);
     if (p.type === "format_grow")
       sent = await send(joined, "📈 Le match grandit !", `On est ${joined.length + guests} : ça passe en ${m.formation} le ${fmtDate(m.date)}.`, url);
     if (p.type === "teams")

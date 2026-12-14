@@ -4,9 +4,10 @@ let db = {users: [], matches: [], guests: []}, myId = null;
 const me = () => db.users.find(u => u.id === myId);
 const fail = e => { if (e) { alert("Erreur : " + e.message); throw e; } };
 async function loadAll() {
-  const [p, m, w, g] = await Promise.all([sb.from("profiles").select("*").order("name"), sb.from("matches").select("*"), sb.from("wishes").select("*"), sb.from("guests").select("*").order("created_at")]);
+  const [p, m, w, g, v] = await Promise.all([sb.from("profiles").select("*").order("name"), sb.from("matches").select("*"), sb.from("wishes").select("*"), sb.from("guests").select("*").order("created_at"), sb.from("votes").select("*")]);
   fail(p.error || m.error || w.error);
   db.guests = g.error ? [] : g.data;
+  db.votes = v.error ? [] : v.data;
   db.users = p.data;
   db.matches = m.data.map(x => ({...x, slots: x.slots.map(s => s || null), wishes: {}}));
   w.data.forEach(x => { const mm = db.matches.find(y => y.id === x.match_id); if (mm) mm.wishes[x.user_id] = {dispo: x.dispo, pos: x.pos}; });
@@ -216,13 +217,13 @@ function compos() {
   const others = db.users.filter(u => u.id !== myId);
   const depSel = n => `<select id="dep${n}" style="width:auto"><option value="">Suppléant ${n}…</option>${others.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("")}</select>`;
   $("#app").innerHTML = `<div class="card"><h1>⚽ Nouveau match</h1><div class="row">
-    <input id="dt" type="date" value="${today()}" style="width:auto"><input id="op" placeholder="Lieu / remarque (facultatif)" style="width:auto;flex:1">
+    <input id="dt" type="date" value="${today()}" style="width:auto"><input id="tm" type="time" value="19:00" style="width:auto"><input id="pl" placeholder="📍 Lieu (ex : Stade de Sommières)" style="width:auto;flex:1"><input id="op" placeholder="Remarque (facultatif)" style="width:auto;flex:1">
     <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
     <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
     <div class="card"><h1>📅 Matchs</h1>${list.length ? `<table>${list.map(m => { slotsOf(m);
       const n = people(m).length;
-      return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}</b><br><span class="mut">${esc(m.opp)}</span></td><td>${m.formation}</td>
+      return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
       <td>👥 ${n} inscrit(s)</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
 }
 async function newMatch() {
@@ -230,7 +231,7 @@ async function newMatch() {
   const need = Math.min(2, db.users.length - 1);
   const deps = [...new Set([d1, d2].filter(Boolean))];
   if (deps.length < need) return $("#er").textContent = need === 2 ? "Choisis 2 suppléants différents." : "Choisis un suppléant.";
-  const {data, error} = await sb.from("matches").insert({date: $("#dt").value || today(), opp: $("#op").value.trim(), formation: f,
+  const {data, error} = await sb.from("matches").insert({date: $("#dt").value || today(), time: $("#tm").value || null, place: $("#pl").value.trim() || null, opp: $("#op").value.trim(), formation: f,
     slots: [...FORMATIONS[f], ...FORMATIONS[f]].map(() => null), deputies: deps}).select().single();
   fail(error); go("compo", data.id);
 }
@@ -254,7 +255,7 @@ function pitchHtml(m, L, team, edit) {
 function lobby(m) {
   const n = people(m);
   $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p><div class="card hero">
-    <h1>${fmtDate(m.date)}</h1><p class="mut">${esc(m.opp)} · ${m.formation} · 👥 ${n.length} inscrit(s)</p>
+    <h1>${fmtDate(m.date)}</h1>${whenWhere(m)}<p class="mut">${m.opp ? esc(m.opp) + " · " : ""}${m.formation} · 👥 ${n.length} inscrit(s)</p>
     <p>${n.map(u => avHtml(u)).join(" ") || '<span class="mut">Personne pour l\'instant, lance-toi !</span>'}</p>
     <button onclick="askJoin('${m.id}')">🙋 Rejoindre le match</button></div>`;
 }
@@ -327,6 +328,10 @@ function compo(id) {
     <h1 style="margin:0">${fmtDate(m.date)}${m.opp ? " — " + esc(m.opp) : ""} <span class="mut">(${m.formation})</span></h1>
     ${mgr ? `<div class="row"><button onclick="autoCompo('${id}')" ${enough ? "" : "disabled"}>⚡ Équipes auto (rotation)</button>
     <button class="ghost" onclick="notifyTeams('${id}')" ${m.slots.some(Boolean) ? "" : "disabled"}>📣 Prévenir : équipes prêtes</button><button class="ghost" onclick="clearCompo('${id}')">Vider</button><button class="ghost" onclick="delMatch('${id}')">Supprimer</button></div>` : ""}</div>
+    ${whenWhere(m)}
+    ${mgr ? `<details class="mut" style="margin-bottom:8px"><summary style="cursor:pointer">✏️ Modifier l'heure / le lieu</summary><div class="row" style="margin-top:8px">
+      <input id="etm" type="time" value="${m.time ? m.time.slice(0, 5) : ""}" style="width:auto;margin:0"><input id="epl" value="${esc(m.place || "")}" placeholder="📍 Lieu" style="flex:1;margin:0">
+      <button class="small" onclick="saveWhere('${id}')">Enregistrer</button></div></details>` : ""}
     <p class="mut">Organisé par <b>${nameOf(m.created_by)}</b> · suppléants : ${(m.deputies || []).map(nameOf).join(", ") || "—"}</p>
     ${mgr ? `<p class="mut">Format : <select style="width:auto;margin:0" onchange="setFormat('${id}',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
       · Suppléants : ${[0, 1].map(k => `<select style="width:auto;margin:0" onchange="setDeputy('${id}',${k},this.value)"><option value="">—</option>${others.map(x => `<option value="${x.id}" ${(m.deputies || [])[k] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`).join(" ")}</p>` : ""}
@@ -339,6 +344,7 @@ function compo(id) {
       <button class="small ghost" onclick="if(confirm('Te désinscrire de ce match ?'))joinMatch('${id}',false)">Me désinscrire</button></div>`
       : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>
     <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
+    ${votesHtml(m)}
     ${bibsHtml(m, mgr)}
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📸 Photos du match</h3>
       <label class="btn small" style="color:#3a1a10;padding:7px 14px;font-size:13px">+ Ajouter des photos<input type="file" accept="image/*" multiple style="display:none" onchange="uploadPhotos('${id}',this.files)"></label></div>
@@ -400,6 +406,69 @@ async function autoCompo(id) {
   balance(slots, L.length / 2);
   m.slots = slots; compo(id); await saveSlots(m);
 }
+// ===== Heure et lieu =====
+function whenWhere(m) {
+  if (!m.time && !m.place) return "";
+  const maps = m.place ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(m.place) : "";
+  return `<p class="where">${m.time ? `<span>🕖 <b>${m.time.slice(0, 5)}</b></span>` : ""}${m.place ? `<a href="${maps}" target="_blank" rel="noopener">📍 ${esc(m.place)} <span class="mut">· Itinéraire ↗</span></a>` : ""}</p>`;
+}
+async function saveWhere(id) {
+  const patch = {time: $("#etm").value || null, place: $("#epl").value.trim() || null};
+  fail((await sb.from("matches").update(patch).eq("id", id)).error);
+  Object.assign(db.matches.find(x => x.id === id), patch); compo(id);
+}
+
+// ===== Votes fun après le match =====
+const VOTE_CATS = {geste: "🎩 Geste du match", parade: "🧤 Parade de la soirée", fun: "😂 Moment le plus drôle", combat: "🦁 Le guerrier du soir"};
+const votesOf = m => (db.votes || []).filter(v => v.match_id === m.id);
+function votesHtml(m) {
+  if (m.date > today()) return "";
+  const vs = votesOf(m), canVote = joined(me(), m), ppl = people(m).filter(x => x.id !== myId);
+  return `<div class="card"><h3>🏆 Les votes de la soirée</h3><p class="mut">Pour rire, pas pour noter : un vote par catégorie, pas pour soi-même.</p>
+    <div class="votes">${Object.entries(VOTE_CATS).map(([k, label]) => {
+      const c = {}; vs.filter(v => v.category === k).forEach(v => c[v.target] = (c[v.target] || 0) + 1);
+      const top = Object.entries(c).sort((a, b) => b[1] - a[1]);
+      const mine = vs.find(v => v.category === k && v.voter === myId)?.target || "";
+      return `<div class="vote"><b>${label}</b>
+        ${top.length ? `<div class="winner">${top[0][1] === top[1]?.[1] ? "Égalité : " + top.filter(t => t[1] === top[0][1]).map(t => nameOf(t[0])).join(", ") : "👑 " + nameOf(top[0][0])} <span class="mut">(${top[0][1]} vote${top[0][1] > 1 ? "s" : ""})</span></div>` : '<div class="mut">Pas encore de vote</div>'}
+        ${canVote ? `<select onchange="vote('${m.id}','${k}',this.value)"><option value="">Mon vote…</option>${ppl.map(x => `<option value="${x.id}" ${mine === x.id ? "selected" : ""}>${x.guest ? "👋 " : ""}${esc(x.name)}</option>`).join("")}</select>` : ""}</div>`;
+    }).join("")}</div></div>`;
+}
+async function vote(mid, cat, target) {
+  if (target) fail((await sb.from("votes").upsert({match_id: mid, voter: myId, category: cat, target})).error);
+  else fail((await sb.from("votes").delete().match({match_id: mid, voter: myId, category: cat})).error);
+  await loadAll(); compo(mid);
+}
+
+// ===== Statistiques perso =====
+function statsHtml(id) {
+  const past = db.matches.filter(m => m.date < today()).sort((a, b) => a.date.localeCompare(b.date));
+  const was = past.map(m => m.wishes?.[id]?.dispo === true);
+  const pres = was.filter(Boolean).length;
+  let cur = 0, best = 0, run = 0;
+  was.forEach(x => { run = x ? run + 1 : 0; best = Math.max(best, run); });
+  for (let i = was.length - 1; i >= 0 && was[i]; i--) cur++;
+  const counts = {};
+  past.forEach(m => { const L = layout(m); m.slots.forEach((s, i) => { if (s === id && L[i]) counts[L[i][0]] = (counts[L[i][0]] || 0) + 1; }); });
+  const troph = {};
+  past.concat(db.matches.filter(m => m.date === today())).forEach(m => {
+    for (const k of Object.keys(VOTE_CATS)) {
+      const c = {}; votesOf(m).filter(v => v.category === k).forEach(v => c[v.target] = (c[v.target] || 0) + 1);
+      const mx = Math.max(0, ...Object.values(c));
+      if (mx && c[id] === mx) troph[k] = (troph[k] || 0) + 1;
+    }
+  });
+  const tile = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+  return `<div class="card"><h2>📊 Statistiques</h2>
+    <div class="stats">${tile(pres, "présence" + (pres > 1 ? "s" : ""))}${tile(past.length ? Math.round(pres / past.length * 100) + "%" : "—", "des matchs")}${tile(cur, "d'affilée en ce moment")}${tile(best, "meilleure série")}</div>
+    <h3 style="margin-top:18px">Postes joués</h3>${Object.keys(counts).length
+      ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="tag">${POS[p]} : <b>${n}</b></span>`).join("")
+      : '<p class="mut">Pas encore de match joué.</p>'}
+    <h3 style="margin-top:18px">Trophées des votes</h3>${Object.keys(troph).length
+      ? Object.entries(troph).map(([k, n]) => `<span class="tag sec">${VOTE_CATS[k]} × ${n}</span>`).join("")
+      : '<p class="mut">Aucun pour l\'instant.</p>'}</div>`;
+}
+
 // ===== Galerie photos (Supabase Storage, dossier par match) =====
 const BUCKET = "photos";
 async function loadGallery(matchId) {
@@ -528,6 +597,7 @@ function profile() {
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
       <p class="mut" style="margin:4px 0 0">Clique sur la photo pour la changer${u.avatar ? ` · <a href="#" onclick="setAvatarData(null);return false">retirer</a>` : ""}</p></div></div>
     ${profileHtml(u)}</div>
+    ${statsHtml(u.id)}
     <div class="card" id="notif"></div>
     <div class="card"><h2>🎽 Mon numéro</h2>
     <p class="mut">Les numéros entourés en jaune collent à tes postes. Ceux barrés sont déjà pris.</p>
@@ -543,18 +613,13 @@ function profile() {
 function player(id) {
   const u = db.users.find(x => x.id === id); if (!u) return go("team");
   if (u.id === myId) return go("profile");
-  const past = db.matches.filter(m => m.date < today());
-  const counts = {};
-  past.forEach(m => { const L = layout(m); m.slots.forEach((s, i) => { if (s === id && L[i]) counts[L[i][0]] = (counts[L[i][0]] || 0) + 1; }); });
   const nm = nextMatch(), w = nm?.wishes?.[id];
   $("#app").innerHTML = `<p><a href="#team">← Retour à l'équipe</a></p>
     <div class="card"><div class="prof-head">${avHtml(u, "big")}
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
       <p class="mut" style="margin:4px 0 0">${played(id)} match(s) joué(s)${nm ? ` · Prochain match : ${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut jouer " + POS[w.pos] : "") : "pas inscrit"}` : ""}</p></div></div>
     ${profileHtml(u)}</div>
-    <div class="card"><h2>📊 Postes joués</h2>${Object.keys(counts).length
-      ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="tag">${POS[p]} : <b>${n}</b></span>`).join("")
-      : '<p class="mut">Pas encore de match joué.</p>'}</div>`;
+    ${statsHtml(id)}`;
 }
 async function setNumber(n) {
   const u = me(); u.number = u.number === n ? null : n; await saveProfile(u); profile();

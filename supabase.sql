@@ -187,3 +187,27 @@ language plpgsql security definer set search_path = public as $$
 begin perform grow_match(new.match_id); return new; end $$;
 drop trigger if exists trg_guest_added on guests;
 create trigger trg_guest_added after insert on guests for each row execute function on_wish_change();
+
+-- =====================================================================
+-- Mise à jour : heure + lieu, votes fun après le match
+-- =====================================================================
+alter table matches add column if not exists time time;
+alter table matches add column if not exists place text;
+
+create table if not exists votes (
+  match_id uuid references matches on delete cascade,
+  voter uuid references auth.users on delete cascade default auth.uid(),
+  category text not null,
+  target uuid not null,
+  primary key (match_id, voter, category)
+);
+alter table votes enable row level security;
+create policy "votes lecture" on votes for select to authenticated using (true);
+-- on vote seulement si on a participé au match, une fois le jour du match arrivé, et pas pour soi-même
+create policy "votes ajout" on votes for insert to authenticated with check (
+  voter = auth.uid() and target <> auth.uid()
+  and exists (select 1 from wishes w where w.match_id = votes.match_id and w.user_id = auth.uid() and w.dispo)
+  and exists (select 1 from matches m where m.id = votes.match_id and m.date <= current_date));
+create policy "votes maj" on votes for update to authenticated using (voter = auth.uid()) with check (voter = auth.uid() and target <> auth.uid());
+create policy "votes suppression" on votes for delete to authenticated using (voter = auth.uid());
+grant select, insert, update, delete on votes to authenticated;

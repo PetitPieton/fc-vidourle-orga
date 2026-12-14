@@ -170,3 +170,14 @@ nav a,button,.dot,tr[onclick],.brand,label{touch-action:manipulation}
 .modal .card{max-height:90vh;overflow-y:auto}
 .guest-row{margin-bottom:6px}.guest-row input,.guest-row select{margin:0}
 @media(min-width:701px){.guest-row input{flex:1}.guest-row select{width:auto}}
+.where{display:flex;flex-wrap:wrap;gap:8px 18px;margin:6px 0 10px;font-size:16px}
+.where a{text-decoration:none;font-weight:700}
+.votes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:10px}
+.vote{background:#2a140d;border:1px solid var(--line);border-radius:16px;padding:14px}
+.vote .winner{margin:6px 0;font-weight:800;color:var(--acc2)}
+.vote select{margin:6px 0 0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.stat{background:#2a140d;border:1px solid var(--line);border-radius:16px;padding:14px 8px;text-align:center}
+.stat b{display:block;font-family:"Baloo 2";font-size:30px;color:var(--acc2);line-height:1}
+.stat span{font-size:12px;color:var(--mut)}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}}
