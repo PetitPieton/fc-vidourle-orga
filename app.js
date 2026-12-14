@@ -41,8 +41,8 @@ async function render() {
     ? [["team","Équipe"],["next","Prochain match"],["compos","Compositions"],["profile","Mon profil"]]
         .map(([k, l]) => `<a class="${view===k?"on":""}" onclick="go('${k}')">${l}</a>`).join("") + `<a onclick="logout()">Déconnexion</a>`
     : `<a onclick="go('login')">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile};
-  const needAuth = ["team","next","compos","compo","profile"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player};
+  const needAuth = ["team","next","compos","compo","profile","player"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -170,7 +170,7 @@ function team() {
     <table><tr><th>Joueur</th><th>Poste</th><th>Secondaires</th><th>Matchs joués</th>${nm ? `<th>Prochain match</th>` : ""}</tr>
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
-      return `<tr><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
+      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td>${played(u.id)}</td>
       ${nm ? `<td>${!w ? '<span class="mut">pas répondu</span>' : w.dispo ? "✅ " + (w.pos ? "veut " + w.pos : "") : "❌ absent"}</td>` : ""}</tr>`;
     }).join("")}</table>
@@ -330,6 +330,23 @@ function profile() {
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
     <p style="margin-top:16px"><button class="ghost" onclick="retake()">Repasser le test</button></p></div>`;
+}
+async // Fiche d'un joueur (lecture seule)
+function player(id) {
+  const u = db.users.find(x => x.id === id); if (!u) return go("team");
+  if (u.id === myId) return go("profile");
+  const past = db.matches.filter(m => m.date < today());
+  const counts = {};
+  past.forEach(m => { const L = layout(m); m.slots.forEach((s, i) => { if (s === id && L[i]) counts[L[i][0]] = (counts[L[i][0]] || 0) + 1; }); });
+  const nm = nextMatch(), w = nm?.wishes?.[id];
+  $("#app").innerHTML = `<p><a href="#team">← Retour à l'équipe</a></p>
+    <div class="card"><div class="prof-head">${avHtml(u, "big")}
+      <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
+      <p class="mut" style="margin:4px 0 0">${played(id)} match(s) joué(s)${nm ? ` · Prochain match : ${!w ? "pas encore répondu" : w.dispo ? "✅ dispo" + (w.pos ? ", veut jouer " + POS[w.pos] : "") : "❌ absent"}` : ""}</p></div></div>
+    ${profileHtml(u)}</div>
+    <div class="card"><h2>📊 Postes joués</h2>${Object.keys(counts).length
+      ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="tag">${POS[p]} : <b>${n}</b></span>`).join("")
+      : '<p class="mut">Pas encore de match joué.</p>'}</div>`;
 }
 async function setNumber(n) {
   const u = me(); u.number = u.number === n ? null : n; await saveProfile(u); profile();
