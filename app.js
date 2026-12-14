@@ -600,9 +600,12 @@ function profile() {
     ${statsHtml(u.id)}
     <div class="card" id="notif"></div>
     <div class="card"><h2>🎽 Mon numéro</h2>
+    ${u.number && !numPickOpen ? `<div class="row"><span class="num" style="font-size:34px;height:58px;min-width:58px;border-radius:14px">${u.number}</span>
+      <button class="ghost" onclick="numPickOpen=true;profile()">Changer de numéro ?</button></div>` : `
     <p class="mut">Les numéros entourés en jaune collent à tes postes. Ceux barrés sont déjà pris.</p>
     <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
-      ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div></div>
+      ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div>
+    ${u.number ? `<p style="margin-top:10px"><button class="small ghost" onclick="numPickOpen=false;profile()">Garder le n°${u.number}</button></p>` : ""}`}</div>
     <div class="card"><h2>🔁 Mes postes secondaires</h2><p class="mut">Utile pour faire tourner les équipes :</p>
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
@@ -621,8 +624,9 @@ function player(id) {
     ${profileHtml(u)}</div>
     ${statsHtml(id)}`;
 }
+let numPickOpen = false;
 async function setNumber(n) {
-  const u = me(); u.number = u.number === n ? null : n; await saveProfile(u); profile();
+  const u = me(); u.number = n; numPickOpen = false; await saveProfile(u); profile();
 }
 // photo recadrée en carré 200 px, stockée directement avec le profil
 function setAvatar(file) {
