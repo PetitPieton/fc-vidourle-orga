@@ -38,8 +38,8 @@ async function render() {
   const [view, arg] = location.hash.slice(1).split("/");
   const u = me();
   $("#nav").innerHTML = u
-    ? [["team","Équipe"],["next","Prochain match"],["compos","Matchs"],["photos","Photos"],["profile","Mon profil"]]
-        .map(([k, l]) => `<a class="${view===k?"on":""}" onclick="go('${k}')">${l}</a>`).join("") + `<a onclick="logout()">Déconnexion</a>`
+    ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
+        .map(([k, l, i]) => `<a class="${view===k || (k==="compos" && ["compo"].includes(view)) || (k==="team" && view==="player") ? "on" : ""}" onclick="go('${k}')"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a class="out" onclick="logout()">Déconnexion</a>`
     : `<a onclick="go('login')">Se connecter</a>`;
   const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos};
   const needAuth = ["team","next","compos","compo","profile","player","photos"];
@@ -171,7 +171,7 @@ function team() {
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
       return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
-      <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td>${played(u.id)}</td>
+      <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td class="mut">${played(u.id)} match(s)</td>
       ${nm ? `<td>${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut " + w.pos : "") : '<span class="mut">pas inscrit</span>'}</td>` : ""}</tr>`;
     }).join("")}</table>
     <p class="mut">Postes : ${Object.entries(POS).map(([k, v]) => `${k} = ${v}`).join(" · ")}</p></div>`;
@@ -498,7 +498,7 @@ function profile() {
     <div class="card"><h2>🔁 Mes postes secondaires</h2><p class="mut">Utile pour faire tourner les équipes :</p>
     <div>${Object.keys(POS).filter(p => p !== u.main).map(p => `<label style="display:inline-flex;gap:6px;margin-right:14px;align-items:center">
       <input type="checkbox" style="width:auto;margin:0" ${u.secondary.includes(p) ? "checked" : ""} onchange="toggleSec('${p}',this.checked)">${POS[p]}</label>`).join("")}</div>
-    <p style="margin-top:16px"><button class="ghost" onclick="retake()">Repasser le test</button></p></div>`;
+    <p style="margin-top:16px" class="row"><button class="ghost" onclick="retake()">Repasser le test</button><button class="ghost" onclick="logout()">Se déconnecter</button></p></div>`;
 }
 // Fiche d'un joueur (lecture seule)
 function player(id) {
