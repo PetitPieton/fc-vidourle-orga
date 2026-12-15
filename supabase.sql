@@ -239,3 +239,48 @@ alter table matches add column if not exists cancel_reason text;
 alter table profiles add column if not exists friends uuid[] not null default '{}';
 alter table profiles add column if not exists rivals uuid[] not null default '{}';
 grant update (friends, rivals) on profiles to authenticated;
+
+-- =====================================================================
+-- Mise à jour : effectif rapide (match fait au bord du terrain, visible par tous)
+-- l'organisateur coche lui-même les présents
+-- =====================================================================
+alter table matches add column if not exists quick boolean not null default false;
+alter table matches add column if not exists present uuid[] not null default '{}';
+
+-- pas de notification "nouveau match" pour un effectif rapide
+create or replace function on_match_created() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not new.quick then perform notify_edge(jsonb_build_object('type', 'new_match', 'match_id', new.id)); end if;
+  return new;
+end $$;
+
+-- invités : aussi ajoutables par l'organisateur / un suppléant
+drop policy if exists "invités ajout" on guests;
+create policy "invités ajout" on guests for insert to authenticated with check (
+  invited_by = auth.uid() and (
+    exists (select 1 from wishes w where w.match_id = guests.match_id and w.user_id = auth.uid() and w.dispo)
+    or exists (select 1 from matches m where m.id = guests.match_id and (m.created_by = auth.uid() or auth.uid() = any(m.deputies)))));
+
+-- votes : les présents d'un effectif rapide peuvent voter aussi
+drop policy if exists "votes ajout" on votes;
+create policy "votes ajout" on votes for insert to authenticated with check (
+  voter = auth.uid() and target <> auth.uid()
+  and exists (select 1 from matches m where m.id = votes.match_id and m.date <= current_date
+    and (auth.uid() = any(m.present) or exists (select 1 from wishes w where w.match_id = votes.match_id and w.user_id = auth.uid() and w.dispo))));
+
+-- l'agrandissement automatique ne concerne pas les effectifs rapides (l'appli gère le format)
+create or replace function grow_match(mid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare cnt int; cur int; want int; f text;
+begin
+  if (select quick from matches where id = mid) then return; end if;
+  select (select count(*) from wishes where match_id = mid and dispo) + (select count(*) from guests where match_id = mid) into cnt;
+  select split_part(formation, ' ', 1)::int into cur from matches where id = mid;
+  want := least(16, greatest(5, ceil(cnt / 2.0)::int));
+  if want > cur then
+    f := case when want = 11 then '11 contre 11 (4-4-2)' else want || ' contre ' || want end;
+    update matches set formation = f, slots = '{}' where id = mid;
+    perform notify_edge(jsonb_build_object('type', 'format_grow', 'match_id', mid));
+  end if;
+end $$;

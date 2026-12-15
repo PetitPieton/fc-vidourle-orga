@@ -24,7 +24,7 @@ async function ensureProfile(user) {
     await loadAll();
   }
 }
-const saveSlots = async m => m.local ? saveQuick() : fail((await sb.from("matches").update({slots: m.slots}).eq("id", m.id)).error);
+const saveSlots = async m => fail((await sb.from("matches").update({slots: m.slots}).eq("id", m.id)).error);
 const saveProfile = async u => fail((await sb.from("profiles").update({main: u.main, secondary: u.secondary, traits: u.traits, number: u.number ?? null, avatar: u.avatar ?? null}).eq("id", u.id)).error);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -45,8 +45,8 @@ async function render() {
     ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
         .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo","history","quick"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") || (k==="profile" && view==="about") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
     : `<a href="#login" role="button">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about, history: teamHistory, quick};
-  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about","history","quick"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about, history: teamHistory};
+  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about","history"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -244,15 +244,14 @@ const posCount = (id, pos) => db.matches.filter(m => !m.cancelled && m.date < to
 }, 0);
 // le créateur et ses 2 suppléants sont les seuls à pouvoir modifier le match
 const isManager = m => m.created_by === myId || (m.deputies || []).includes(myId);
-const joined = (u, m) => m.local ? m.present.includes(u.id) : m.wishes?.[u.id]?.dispo === true;
+const joined = (u, m) => m.quick ? (m.present || []).includes(u.id) : m.wishes?.[u.id]?.dispo === true;
 const available = joined;
 // Invités : profil temporaire, seulement pour un match
 const asPerson = g => ({id: g.id, name: g.name, main: g.pos || "MC", secondary: [], traits: {}, guest: true, invited_by: g.invited_by});
 const guestsOf = m => (db.guests || []).filter(g => g.match_id === m.id).map(asPerson);
-const person = id => db.users.find(u => u.id === id) || (db.guests || []).filter(g => g.id === id).map(asPerson)[0]
-  || (quickM?.lguests || []).filter(g => g.id === id).map(asPerson)[0];
+const person = id => db.users.find(u => u.id === id) || (db.guests || []).filter(g => g.id === id).map(asPerson)[0];
 // tous ceux qui jouent ce match : membres inscrits + invités
-const people = m => [...db.users.filter(u => joined(u, m)), ...(m.local ? m.lguests.map(asPerson) : guestsOf(m))];
+const people = m => [...db.users.filter(u => joined(u, m)), ...guestsOf(m)];
 const nameOf = id => esc(person(id)?.name || "?");
 function compos() {
   const list = [...db.matches].sort((a, b) => b.date.localeCompare(a.date));
@@ -263,10 +262,10 @@ function compos() {
     <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
     <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
-    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><div class="row"><button class="small" onclick="go('quick')">⚡ Effectif rapide</button><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
+    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><div class="row"><button class="small" onclick="if(confirm('Créer un effectif rapide pour aujourd\'hui ? Il sera visible par toute l\'équipe.'))quick()">⚡ Effectif rapide</button><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
       const n = people(m).length;
       return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
-      <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} inscrit(s)`}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
+      <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} ${m.quick ? "présent(s)" : "inscrit(s)"}`}${m.quick ? '<br><span class="tag">⚡ Effectif rapide</span>' : ""}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
 }
 async function newMatch() {
   const f = $("#fm").value, d1 = $("#dep1").value, d2 = $("#dep2").value;
@@ -354,10 +353,9 @@ async function saveWish(id) {
   $("#ok").textContent = "Enregistré ✔";
 }
 function compo(id) {
-  if (id === "quick") return quick();
   const m = getM(id); if (!m) return go("compos");
   const u = me();
-  if (!joined(u, m) && !isManager(m)) return lobby(m);
+  if (!m.quick && !joined(u, m) && !isManager(m)) return lobby(m);
   const L = slotsOf(m), mgr = isManager(m);
   const players = people(m);
   const enough = players.length >= MIN_PLAYERS, edit = mgr && enough;
@@ -385,7 +383,7 @@ function compo(id) {
     ${!enough ? `<p class="err">⏳ ${players.length}/${MIN_PLAYERS} inscrits : il faut au moins ${MIN_PLAYERS} joueurs (5 contre 5) pour faire les équipes.</p>` : ""}
     <p class="legend mut"><span>🟢 poste de prédilection / souhaité</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span></p>
     <p class="legend mut">Sous chaque terrain : ${Object.entries(TRAIT_ICO).map(([k, v]) => `<span>${v} ${k}</span>`).join("")} — les équipes auto les répartissent équitablement.</p></div>
-    <div class="card">${joined(u, m) ? `<div class="row"><b>✅ Tu es inscrit.</b> <span class="mut">Poste que je veux jouer :</span>
+    ${m.quick ? presenceCard(m, mgr) : `<div class="card">${joined(u, m) ? `<div class="row"><b>✅ Tu es inscrit.</b> <span class="mut">Poste que je veux jouer :</span>
       <select id="p" style="width:auto;margin:0"><option value="">Peu importe</option>${opts.map(p => `<option value="${p}" ${w.pos === p ? "selected" : ""}>${POS[p]}${p === u.main ? " (prédilection)" : u.secondary.includes(p) ? " (secondaire)" : ""}</option>`).join("")}</select>
       <button class="small" onclick="saveWish('${id}')">Enregistrer</button><span id="ok" class="mut"></span>
       </div>
@@ -393,7 +391,7 @@ function compo(id) {
         <select style="width:auto;margin:0" onchange="if(this.value)sayLate('${id}',+this.value)"><option value="">⏰ Je serai en retard…</option>${[5, 10, 15, 20, 30, 45].map(n => `<option value="${n}" ${w.late === n ? "selected" : ""}>~${n} min</option>`).join("")}</select>
         ${w.late ? `<button class="small ghost" onclick="sayLate('${id}',null)">Finalement à l'heure</button>` : ""}
         <button class="small ghost danger" onclick="dropOut('${id}')">❌ Je ne peux plus venir</button></div>` : ""}`
-      : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>
+      : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>`}
     <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
     ${votesHtml(m)}
     ${bibsHtml(m, mgr)}
@@ -406,66 +404,45 @@ function compo(id) {
       <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${m.wishes?.[x.id]?.late ? "⏰ " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.late ? ` <i>(retard ~${m.wishes[x.id].late} min)</i>` : ""}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
   loadGallery(id);
 }
-// ===== Effectif rapide : match organisé hors appli, gardé seulement sur ce téléphone =====
-let quickM = JSON.parse(localStorage.getItem("fcv_quick") || "null");
-const getM = id => id === "quick" ? quickM : db.matches.find(x => x.id === id);
-function saveQuick() { localStorage.setItem("fcv_quick", JSON.stringify(quickM)); }
-function newQuick() {
-  quickM = {id: "quick", local: true, date: today(), formation: "5 contre 5", manualFmt: false, slots: [], wishes: {}, present: [], lguests: [], created_by: myId, deputies: []};
-  saveQuick();
+// ===== Effectif rapide : match fait au bord du terrain, visible par toute l'équipe =====
+// L'organisateur coche lui-même les présents (colonne "present"), ajoute les invités et fait les équipes.
+const getM = id => db.matches.find(x => x.id === id);
+async function quick() {
+  const now = new Date().toTimeString().slice(0, 5);
+  const {data, error} = await sb.from("matches").insert({date: today(), time: now, place: "Stade Hubert Rouger, Calvisson (30)", opp: "",
+    formation: "5 contre 5", quick: true, present: [], slots: Array(10).fill(null), deputies: []}).select().single();
+  fail(error); await loadAll(); go("compo", data.id);
 }
-// format automatique selon le nombre de présents (sauf si choisi à la main)
-function autoFormat() {
-  const n = people(quickM).length, want = Math.min(16, Math.max(5, Math.ceil(n / 2)));
-  const cur = +quickM.formation.split(" ")[0];
-  if (!quickM.manualFmt && want !== cur) {
-    quickM.formation = want === 11 ? "11 contre 11 (4-4-2)" : want + " contre " + want; quickM.slots = []; slotsOf(quickM);
-  }
+const fmtFor = n => { const w = Math.min(16, Math.max(5, Math.ceil(n / 2))); return w === 11 ? "11 contre 11 (4-4-2)" : w + " contre " + w; };
+// enregistre les présents et adapte le format au nombre de joueurs
+async function savePresent(m, present) {
+  m.present = present;
+  const patch = {present, slots: m.slots.map(s => !s || present.includes(s) || guestsOf(m).some(g => g.id === s) ? s : null)};
+  const f = fmtFor(people(m).length);
+  if (f !== m.formation) { patch.formation = f; patch.slots = [...FORMATIONS[f], ...FORMATIONS[f]].map(() => null); }
+  fail((await sb.from("matches").update(patch).eq("id", m.id)).error);
+  Object.assign(m, patch); compo(m.id);
 }
-function quick() {
-  if (!quickM) newQuick();
-  const m = quickM, L = slotsOf(m), players = people(m), enough = players.length >= MIN_PLAYERS;
-  const used = new Set(m.slots.filter(Boolean));
-  $("#app").innerHTML = `<p><a href="#compos">← Retour aux matchs</a></p>
-    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">⚡ Effectif rapide</h1>
-      <button class="small ghost" onclick="if(confirm('Tout effacer et recommencer ?')){newQuick();quick()}">🧹 Nouvel effectif</button></div>
-      <p class="mut">Pour un foot organisé hors de l'appli : coche les présents, ajoute les invités, et fais les équipes au bord du terrain.
-      Rien n'est envoyé aux autres : c'est enregistré seulement sur ce téléphone.</p></div>
-    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">✅ Présents (${players.length})</h3>
-      <div class="row"><button class="small ghost" onclick="quickAll(true)">Tout le monde</button><button class="small ghost" onclick="quickAll(false)">Personne</button></div></div>
-      <div style="margin-top:10px">${db.users.map(u => `<button class="chip ${m.present.includes(u.id) ? "on" : ""}" onclick="quickToggle('${u.id}')">${esc(u.name)}</button>`).join("")}</div>
-      <h3 style="margin-top:16px">👋 Invités</h3>
-      <div>${m.lguests.map(g => `<span class="tag guest">👋 ${esc(g.name)}${g.pos ? " · " + g.pos : ""} <a href="#" onclick="quickDelGuest('${g.id}');return false">✕</a></span>`).join("") || '<span class="mut">Aucun invité.</span>'}</div>
-      <div class="row guest-row" style="margin-top:10px"><input id="qg" placeholder="Prénom de l'invité" onkeydown="if(event.key==='Enter')quickAddGuest()">
-        <select id="qgp"><option value="">Poste : peu importe</option>${Object.entries(POS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
-        <button class="small" onclick="quickAddGuest()">+ Ajouter</button></div></div>
-    <div class="card"><div class="row"><button onclick="autoCompo('quick')" ${enough ? "" : "disabled"}>⚡ Équipes auto</button>
-      <button class="ghost" onclick="clearCompo('quick')">Vider</button>
-      <a class="btn small wa" href="${waLink(m)}" target="_blank" rel="noopener">💬 Partager les équipes</a>
-      <label class="mut" style="display:inline-flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" style="width:auto;margin:0" ${useAff() ? "checked" : ""} onchange="localStorage.setItem('fcv_aff',this.checked?1:0)">Tenir compte des affinités</label></div>
-      <p class="mut">Format : <select style="width:auto;margin:0" onchange="setFormat('quick',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
-      ${m.manualFmt ? `· <a href="#" onclick="quickM.manualFmt=false;autoFormat();saveQuick();quick();return false">format automatique</a>` : "· s'adapte au nombre de présents"}</p>
-      ${!enough ? `<p class="err">⏳ ${players.length}/${MIN_PLAYERS} présents : il faut au moins ${MIN_PLAYERS} joueurs (5 contre 5) pour faire les équipes.</p>` : ""}
-      <p class="legend mut"><span>🟢 poste de prédilection</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span></p></div>
-    <div class="grid2">${pitchHtml(m, L, "A", enough)}${pitchHtml(m, L, "B", enough)}</div>
-    <div class="grid2"><div class="card" id="picker"><p class="mut">${enough ? "Clique sur un poste du terrain pour choisir un joueur." : "Coche au moins " + MIN_PLAYERS + " présents."}</p></div>
-    <div class="card"><h3>Pas encore placés</h3>${players.filter(x => !used.has(x.id)).map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${esc(x.name)} · ${x.main}</span>`).join("") || '<span class="mut">Tout le monde est placé.</span>'}</div></div>`;
-}
-function quickToggle(id) {
-  const p = quickM.present;
-  quickM.present = p.includes(id) ? p.filter(x => x !== id) : [...p, id];
-  if (!quickM.present.includes(id)) quickM.slots = quickM.slots.map(s => s === id ? null : s);
-  autoFormat(); saveQuick(); quick();
-}
-function quickAll(on) { quickM.present = on ? db.users.map(u => u.id) : []; if (!on) quickM.slots = quickM.slots.map(s => quickM.lguests.some(g => g.id === s) ? s : null); autoFormat(); saveQuick(); quick(); }
-function quickAddGuest() {
+const qToggle = (id, uid) => { const m = getM(id), p = m.present || []; savePresent(m, p.includes(uid) ? p.filter(x => x !== uid) : [...p, uid]); };
+const qAll = (id, on) => savePresent(getM(id), on ? db.users.map(u => u.id) : []);
+async function qAddGuest(id) {
   const n = $("#qg").value.trim(); if (!n) return;
-  quickM.lguests.push({id: crypto.randomUUID(), name: n.slice(0, 40), pos: $("#qgp").value, invited_by: myId});
-  autoFormat(); saveQuick(); quick(); $("#qg")?.focus();
+  fail((await sb.from("guests").insert({match_id: id, invited_by: myId, name: n.slice(0, 40), pos: $("#qgp").value})).error);
+  await loadAll(); const m = getM(id); await savePresent(m, m.present || []); $("#qg")?.focus();
 }
-function quickDelGuest(id) {
-  quickM.lguests = quickM.lguests.filter(g => g.id !== id); quickM.slots = quickM.slots.map(s => s === id ? null : s);
-  autoFormat(); saveQuick(); quick();
+function presenceCard(m, mgr) {
+  if (!mgr) return `<div class="card"><b>⚡ Effectif fait au bord du terrain</b> par ${nameOf(m.created_by)}.
+    <span class="mut">${joined(me(), m) ? "✅ Tu fais partie des présents." : "Tu n'es pas dans les présents."}</span></div>`;
+  const id = m.id, gs = guestsOf(m);
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">✅ Présents (${people(m).length})</h3>
+      <div class="row"><button class="small ghost" onclick="qAll('${id}',true)">Tout le monde</button><button class="small ghost" onclick="qAll('${id}',false)">Personne</button></div></div>
+    <p class="mut" style="margin:6px 0 0">Touche les prénoms des présents. Le format s'adapte au nombre de joueurs.</p>
+    <div style="margin-top:10px">${db.users.map(u => `<button class="chip ${(m.present || []).includes(u.id) ? "on" : ""}" onclick="qToggle('${id}','${u.id}')">${esc(u.name)}</button>`).join("")}</div>
+    <h3 style="margin-top:16px">👋 Invités</h3>
+    <div>${gs.map(g => `<span class="tag guest">👋 ${esc(g.name)}${g.main ? " · " + g.main : ""} <a href="#" onclick="delGuest('${id}','${g.id}');return false">✕</a></span>`).join("") || '<span class="mut">Aucun invité.</span>'}</div>
+    <div class="row guest-row" style="margin-top:10px"><input id="qg" placeholder="Prénom de l'invité" onkeydown="if(event.key==='Enter')qAddGuest('${id}')">
+      <select id="qgp"><option value="">Poste : peu importe</option>${Object.entries(POS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+      <button class="small" onclick="qAddGuest('${id}')">+ Ajouter</button></div></div>`;
 }
 
 function teamHistory() {
@@ -488,7 +465,6 @@ async function cancelMatch(id, yes) {
 }
 async function setFormat(id, f) {
   const m = getM(id);
-  if (m.local) { if (m.slots.some(Boolean) && !confirm("Changer le format vide les équipes. Continuer ?")) return quick(); m.formation = f; m.manualFmt = true; m.slots = []; slotsOf(m); saveQuick(); return quick(); }
   if (m.slots.some(Boolean) && !confirm("Changer le format vide les équipes. Continuer ?")) return compo(id);
   m.formation = f; m.slots = [];
   const L = slotsOf(m);
@@ -557,7 +533,7 @@ function waLink(m) {
   let txt = `⚽ *Match ${fmtDate(m.date)}*${m.time ? " à " + m.time.slice(0, 5).replace(":", "h") : ""}\n` +
     (m.place ? `📍 ${m.place}\n` : "") + `${m.formation} · 👥 ${people(m).length} inscrit(s)\n`;
   if (m.slots.some(Boolean)) txt += `\n🟠 *Équipe A* : ${team("A").join(", ")}\n🔵 *Équipe B* : ${team("B").join(", ")}\n` + (m.bibs ? `🦺 Chasubles : équipe ${m.bibs}\n` : "");
-  if (!m.local) txt += `\n👉 ${SITE}#compo/${m.id}`;
+  txt += `\n👉 ${SITE}#compo/${m.id}`;
   return "https://wa.me/?text=" + encodeURIComponent(txt);
 }
 
@@ -629,7 +605,7 @@ async function vote(mid, cat, target) {
 // ===== Statistiques perso =====
 function statsHtml(id) {
   const past = db.matches.filter(m => !m.cancelled && m.date < today()).sort((a, b) => a.date.localeCompare(b.date));
-  const was = past.map(m => m.wishes?.[id]?.dispo === true);
+  const was = past.map(m => joined({id}, m));
   const pres = was.filter(Boolean).length;
   let cur = 0, best = 0, run = 0;
   was.forEach(x => { run = x ? run + 1 : 0; best = Math.max(best, run); });

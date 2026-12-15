@@ -27,7 +27,8 @@ async function matchInfo(id: string) {
   const { data: w } = await db.from("wishes").select("user_id").eq("match_id", id).eq("dispo", true);
   const { data: users } = await db.from("profiles").select("id");
   const { count } = await db.from("guests").select("id", { count: "exact", head: true }).eq("match_id", id);
-  return { m, joined: (w || []).map((x) => x.user_id), all: (users || []).map((x) => x.id), guests: count || 0 };
+  const joined = m?.quick ? (m.present || []) : (w || []).map((x) => x.user_id);
+  return { m, joined, all: (users || []).map((x) => x.id), guests: count || 0 };
 }
 
 Deno.serve(async (req) => {
