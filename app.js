@@ -262,7 +262,7 @@ function compos() {
     <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
     <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
-    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><div class="row"><button class="small" onclick="if(confirm('Créer un effectif rapide pour aujourd\'hui ? Il sera visible par toute l\'équipe.'))quick()">⚡ Effectif rapide</button><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
+    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><div class="row"><button class="small" onclick="startQuick()">⚡ Effectif rapide</button><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
       const n = people(m).length;
       return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
       <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} ${m.quick ? "présent(s)" : "inscrit(s)"}`}${m.quick ? '<br><span class="tag">⚡ Effectif rapide</span>' : ""}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
@@ -407,6 +407,9 @@ function compo(id) {
 // ===== Effectif rapide : match fait au bord du terrain, visible par toute l'équipe =====
 // L'organisateur coche lui-même les présents (colonne "present"), ajoute les invités et fait les équipes.
 const getM = id => db.matches.find(x => x.id === id);
+function startQuick() {
+  if (confirm("Créer un effectif rapide pour aujourd'hui ? Il sera visible par toute l'équipe.")) quick();
+}
 async function quick() {
   const now = new Date().toTimeString().slice(0, 5);
   const {data, error} = await sb.from("matches").insert({date: today(), time: now, place: "Stade Hubert Rouger, Calvisson (30)", opp: "",
