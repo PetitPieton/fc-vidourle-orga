@@ -299,11 +299,17 @@ function fit(u, pos, m) {
   if (u.main === pos || w?.pos === pos) return 3;
   return u.secondary.includes(pos) ? 2 : 1;
 }
+// pied fort affiché sous le joueur : G = gaucher, D = droitier, G/D = les deux
+const FOOT = {Gauche: ["G", "gaucher"], Droit: ["D", "droitier"], Ambidextre: ["G/D", "des deux pieds"]};
+function footHtml(u) {
+  const f = FOOT[u.traits?.["Pied fort"]];
+  return f ? `<span class="ft ${f[0] === "G" ? "l" : f[0] === "D" ? "r" : "b"}" title="Pied fort : ${f[1]}">${f[0]}</span>` : "";
+}
 function pitchHtml(m, L, team, edit) {
   return `<div class="card"><h3 style="text-align:center">Équipe ${team}</h3><div class="pitch${L.length > 22 ? " dense" : ""}">${L.map(([pos, x, y, t], i) => {
     if (t !== team) return "";
     const u = person(m.slots[i]);
-    const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>${u.guest ? '<span class="gst">👋</span>' : ""}`;
+    const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>${footHtml(u)}${u.guest ? '<span class="gst">👋</span>' : ""}`;
     return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
       ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
       <div class="nm">${u ? (gone(u, m) ? "❌ " : m.wishes?.[u.id]?.late ? "⏰ " : "") + esc(u.name) : "—"}</div></div>`;
@@ -398,7 +404,7 @@ function compo(id) {
     ${mgr ? `<p class="mut">Format : <select style="width:auto;margin:0" onchange="setFormat('${id}',this.value)">${Object.keys(FORMATIONS).map(f => `<option ${f === m.formation ? "selected" : ""}>${f}</option>`).join("")}</select>
       · Suppléants : ${[0, 1].map(k => `<select style="width:auto;margin:0" onchange="setDeputy('${id}',${k},this.value)"><option value="">—</option>${others.map(x => `<option value="${x.id}" ${(m.deputies || [])[k] === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`).join(" ")}</p>` : ""}
     ${!enough ? `<p class="err">⏳ ${players.length}/${MIN_PLAYERS} inscrits : il faut au moins ${MIN_PLAYERS} joueurs (5 contre 5) pour faire les équipes.</p>` : ""}
-    <p class="legend mut"><span>🟢 poste de prédilection / souhaité</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span></p>
+    <p class="legend mut"><span>🟢 poste de prédilection / souhaité</span><span>🟡 poste secondaire</span><span>🔴 hors profil</span><span>🦶 G gaucher · D droitier · G/D les deux</span></p>
     <p class="legend mut">Sous chaque terrain : ${Object.entries(TRAIT_ICO).map(([k, v]) => `<span>${v} ${k}</span>`).join("")} — les équipes auto les répartissent équitablement.</p></div>
     ${m.quick ? presenceCard(m, mgr) : `<div class="card">${joined(u, m) ? `<div class="row"><b>✅ Tu es inscrit.</b> <span class="mut">Poste que je veux jouer :</span>
       <select id="p" style="width:auto;margin:0"><option value="">Peu importe</option>${opts.map(p => `<option value="${p}" ${w.pos === p ? "selected" : ""}>${POS[p]}${p === u.main ? " (prédilection)" : u.secondary.includes(p) ? " (secondaire)" : ""}</option>`).join("")}</select>

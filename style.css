@@ -235,3 +235,5 @@ body.light .slot .nm{color:#fff1e0}
 .recap p{font-size:18px;margin:0 0 6px}
 .recap .tag{font-size:15px;margin-top:8px}
 .recap-hero .av{margin:0 auto 12px}
+.slot .dot .ft{position:absolute;right:-10px;bottom:-4px;border-radius:6px;font-size:9px;font-weight:800;padding:0 3px;color:#fff;font-family:Nunito}
+.slot .dot .ft.l{background:#2f7de1}.slot .dot .ft.r{background:#d4541c}.slot .dot .ft.b{background:#7b4fd6}
