@@ -284,3 +284,23 @@ begin
     perform notify_edge(jsonb_build_object('type', 'format_grow', 'match_id', mid));
   end if;
 end $$;
+
+-- =====================================================================
+-- Mise à jour : discussion sous les matchs + anniversaires
+-- =====================================================================
+create table if not exists messages (
+  id uuid primary key default gen_random_uuid(),
+  match_id uuid not null references matches on delete cascade,
+  user_id uuid not null references auth.users on delete cascade default auth.uid(),
+  body text not null check (length(body) between 1 and 500),
+  created_at timestamptz default now()
+);
+alter table messages enable row level security;
+create policy "messages lecture" on messages for select to authenticated using (true);
+create policy "messages ajout" on messages for insert to authenticated with check (user_id = auth.uid());
+create policy "messages suppression" on messages for delete to authenticated using (
+  user_id = auth.uid() or exists (select 1 from matches m where m.id = messages.match_id and (m.created_by = auth.uid() or auth.uid() = any(m.deputies))));
+grant select, insert, delete on messages to authenticated;
+
+alter table profiles add column if not exists birthday date;
+grant update (birthday) on profiles to authenticated;

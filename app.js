@@ -6,10 +6,11 @@ let db = {users: [], matches: [], guests: []}, myId = null;
 const me = () => db.users.find(u => u.id === myId);
 const fail = e => { if (e) { alert("Erreur : " + e.message); throw e; } };
 async function loadAll() {
-  const [p, m, w, g, v] = await Promise.all([sb.from("profiles").select("*").order("name"), sb.from("matches").select("*"), sb.from("wishes").select("*"), sb.from("guests").select("*").order("created_at"), sb.from("votes").select("*")]);
+  const [p, m, w, g, v, ms] = await Promise.all([sb.from("profiles").select("*").order("name"), sb.from("matches").select("*"), sb.from("wishes").select("*"), sb.from("guests").select("*").order("created_at"), sb.from("votes").select("*"), sb.from("messages").select("*").order("created_at")]);
   fail(p.error || m.error || w.error);
   db.guests = g.error ? [] : g.data;
   db.votes = v.error ? [] : v.data;
+  db.messages = ms.error ? [] : ms.data;
   db.users = p.data;
   db.matches = m.data.map(x => ({...x, slots: x.slots.map(s => s || null), wishes: {}}));
   w.data.forEach(x => { const mm = db.matches.find(y => y.id === x.match_id); if (mm) mm.wishes[x.user_id] = {dispo: x.dispo, pos: x.pos, late: x.late}; });
@@ -21,6 +22,7 @@ async function ensureProfile(user) {
   if (!me() && user.user_metadata?.profile) {
     const pr = user.user_metadata.profile;
     fail((await sb.from("profiles").insert({id: user.id, name: user.user_metadata.name, main: pr.main, secondary: pr.secondary, traits: pr.traits})).error);
+    if (user.user_metadata.invite) await sb.functions.invoke("admin", {body: {action: "claim_guest", guest_id: user.user_metadata.invite}});
     await loadAll();
   }
 }
@@ -32,6 +34,15 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(v => v[1]);
 const today = () => new Date().toISOString().slice(0, 10);
 const fmtDate = d => new Date(d + "T12:00").toLocaleDateString("fr-FR", {weekday:"short", day:"numeric", month:"short"});
+
+// ===== Thème =====
+const isLight = () => localStorage.getItem("fcv_theme") === "light";
+function applyTheme() {
+  document.body.classList.toggle("light", isLight());
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isLight() ? "#fbf1e4" : "#24110b");
+}
+function setLight(on) { localStorage.setItem("fcv_theme", on ? "light" : "dark"); applyTheme(); }
+applyTheme();
 
 // ===== Navigation =====
 let quizState = null, pendingProfile = JSON.parse(sessionStorage.getItem("fcv_pending") || "null");
@@ -59,8 +70,12 @@ function about() {
   $("#app").innerHTML = `<p><a href="#profile">← Retour au profil</a></p>` + welcomeHtml() +
     `<p style="text-align:center;margin-top:20px"><button onclick="showGuide(0)">📖 Revoir le guide</button></p>`;
 }
+const inviteParams = new URLSearchParams(location.search);
+if (inviteParams.get("invite")) { sessionStorage.setItem("fcv_invite", inviteParams.get("invite")); sessionStorage.setItem("fcv_invite_from", inviteParams.get("from") || ""); }
 function home() {
-  $("#app").innerHTML = welcomeHtml() + `
+  const from = sessionStorage.getItem("fcv_invite_from");
+  $("#app").innerHTML = (sessionStorage.getItem("fcv_invite") ? `<div class="card invite-banner">🎉 <b>${from ? esc(from) + " t'invite" : "Tu es invité"} à rejoindre l'équipe !</b>
+      Passe le test en bas de la page et crée ton compte : tes matchs joués en tant qu'invité seront gardés.</div>` : "") + welcomeHtml() + `
     <div class="card hero" style="margin-top:20px">
       <h1>Trouve <em>ton</em> poste</h1>
       <p class="mut">${QUIZ.length + SKILLS.length} petites mises en situation, à l'instinct. Pas de note, pas de classement : juste là où tu prends le plus de plaisir sur le terrain.</p>
@@ -157,7 +172,7 @@ async function doSignup() {
   if (!/^\S+@\S+\.\S+$/.test(em)) return er("Email invalide.");
   if (pw.length < 6) return er("Mot de passe trop court.");
   if (pw !== $("#pw2").value) return er("Les mots de passe ne correspondent pas.");
-  const {data, error} = await sb.auth.signUp({email: em, password: pw, options: {data: {name: nm, profile: pendingProfile}}});
+  const {data, error} = await sb.auth.signUp({email: em, password: pw, options: {data: {name: nm, profile: pendingProfile, invite: sessionStorage.getItem("fcv_invite") || null}}});
   if (error) return er(error.message);
   sessionStorage.removeItem("fcv_pending"); pendingProfile = null;
   if (!data.session) return $("#app").innerHTML = `<div class="card"><h1>Vérifie tes mails</h1>
@@ -209,11 +224,12 @@ const played = id => db.matches.filter(m => !m.cancelled && m.date < today() && 
 const nextMatch = () => db.matches.filter(m => !m.cancelled && m.date >= today()).sort((a, b) => a.date.localeCompare(b.date))[0];
 function team() {
   const nm = nextMatch();
-  $("#app").innerHTML = `<div class="card"><h1>L'équipe (${db.users.length})</h1>
+  $("#app").innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">L'équipe (${db.users.length})</h1>
+    <button class="small" onclick="invitePal()">📨 Inviter un pote</button></div><div style="height:12px"></div>
     <table><tr><th>Joueur</th><th>Poste</th><th>Secondaires</th><th>Matchs joués</th>${nm ? `<th>Prochain match</th>` : ""}</tr>
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
-      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}</div></td><td><span class="tag main">${u.main}</span></td>
+      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}${isBirthday(u, today()) ? ' <span title="Anniversaire aujourd\'hui !">🎂</span>' : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td class="mut">${played(u.id)} match(s)</td>
       ${nm ? `<td>${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut " + w.pos : "") : '<span class="mut">pas inscrit</span>'}</td>` : ""}</tr>`;
     }).join("")}</table>
@@ -394,7 +410,9 @@ function compo(id) {
         <button class="small ghost danger" onclick="dropOut('${id}')">❌ Je ne peux plus venir</button></div>` : ""}`
       : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>`}
     <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
+    ${birthdayHtml(m)}
     ${votesHtml(m)}
+    ${chatHtml(m, mgr)}
     ${bibsHtml(m, mgr)}
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📸 Photos du match</h3>
       <label class="btn small" style="color:#3a1a10;padding:7px 14px;font-size:13px">+ Ajouter des photos<input type="file" accept="image/*" multiple style="display:none" onchange="uploadPhotos('${id}',this.files)"></label></div>
@@ -402,8 +420,11 @@ function compo(id) {
     <div class="grid2"><div class="card" id="picker"><p class="mut">${edit ? "Clique sur un poste du terrain pour choisir un joueur." : mgr ? "Les équipes pourront être faites quand il y aura assez d'inscrits." : "Seuls l'organisateur et ses suppléants peuvent faire les équipes."}</p></div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">👥 Inscrits (${players.length})</h3>
       ${joined(u, m) ? `<button class="small ghost" onclick="askGuests('${id}')">+ Ajouter des invités</button>` : ""}</div>
-      <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${m.wishes?.[x.id]?.late ? "⏰ " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.late ? ` <i>(retard ~${m.wishes[x.id].late} min)</i>` : ""}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
+      <div style="margin-top:10px">${players.map(x => `<span class="tag ${x.guest ? "guest" : ""}">${x.guest ? "👋 " : ""}${m.wishes?.[x.id]?.late ? "⏰ " : ""}${esc(x.name)} · ${x.main}${m.wishes?.[x.id]?.late ? ` <i>(retard ~${m.wishes[x.id].late} min)</i>` : ""}${m.wishes?.[x.id]?.pos ? " → veut " + m.wishes[x.id].pos : ""}${x.guest ? ` · <i>invité par ${nameOf(x.invited_by)}</i> <a href="#" title="L'inviter à créer son compte" onclick="inviteGuest('${x.id}');return false">📨</a>` : ""}${used.has(x.id) ? "" : " · <i>pas placé</i>"}${x.guest && (x.invited_by === myId || mgr) ? ` <a href="#" onclick="delGuest('${id}','${x.id}');return false">✕</a>` : ""}</span>`).join("") || '<span class="mut">—</span>'}</div></div></div>`;
   loadGallery(id);
+  const box = document.querySelector(".chat-list"); if (box) box.scrollTop = box.scrollHeight;
+  clearInterval(window.chatTimer);
+  window.chatTimer = setInterval(() => refreshChat(id), 15000);
 }
 // ===== Effectif rapide : match fait au bord du terrain, visible par toute l'équipe =====
 // L'organisateur coche lui-même les présents (colonne "present"), ajoute les invités et fait les équipes.
@@ -530,6 +551,21 @@ async function saveWhere(id) {
   Object.assign(getM(id), patch); compo(id);
 }
 
+// ===== Inviter un pote / un invité à devenir membre =====
+async function shareText(text, url) {
+  if (navigator.share) { try { await navigator.share({text, url}); return; } catch (e) { if (e.name === "AbortError") return; } }
+  window.open("https://wa.me/?text=" + encodeURIComponent(text + " " + url), "_blank");
+}
+function invitePal() {
+  const u = new URL(SITE); u.searchParams.set("from", me().name);
+  shareText(`⚽ Viens jouer avec nous au FC Vidourle ! Passe le petit test pour trouver ton poste et inscris-toi aux matchs :`, u.toString());
+}
+function inviteGuest(gid) {
+  const g = (db.guests || []).find(x => x.id === gid); if (!g) return;
+  const u = new URL(SITE); u.searchParams.set("invite", gid); u.searchParams.set("from", me().name);
+  shareText(`⚽ Salut ${g.name} ! Tu as joué avec nous, rejoins l'équipe sur l'appli du FC Vidourle : passe le test, crée ton compte et tes matchs seront gardés.`, u.toString());
+}
+
 // ===== Partage WhatsApp =====
 const SITE = location.origin + location.pathname;
 function waLink(m) {
@@ -582,6 +618,46 @@ async function dropOut(id) {
   if (!confirm("Tu ne peux plus venir ? L'organisateur sera prévenu.")) return;
   await sb.functions.invoke("notify", {body: {type: "dropout", match_id: id}});
   await joinMatch(id, false);
+}
+
+// ===== Discussion sous le match =====
+const msgsOf = m => (db.messages || []).filter(x => x.match_id === m.id);
+const fmtTime = t => new Date(t).toLocaleString("fr-FR", {weekday: "short", hour: "2-digit", minute: "2-digit"});
+function chatItems(m, mgr) {
+  return msgsOf(m).map(x => { const u = person(x.user_id); return `<div class="msg ${x.user_id === myId ? "me" : ""}">
+    ${u ? avHtml(u) : ""}<div class="bubble"><b>${nameOf(x.user_id)}</b> <span class="mut">${fmtTime(x.created_at)}</span>
+    ${x.user_id === myId || mgr ? `<a href="#" class="del" onclick="delMsg('${m.id}','${x.id}');return false">✕</a>` : ""}<br>${esc(x.body)}</div></div>`; }).join("")
+    || '<p class="mut">Pas encore de message. Lance la discussion !</p>';
+}
+function chatHtml(m, mgr) {
+  return `<div class="card"><h3>💬 Discussion</h3><div class="chat-list">${chatItems(m, mgr)}</div>
+    <div class="row chat-input"><input id="msg" maxlength="500" placeholder="Écris un message…" onkeydown="if(event.key==='Enter')sendMsg('${m.id}')">
+    <button class="small" onclick="sendMsg('${m.id}')">Envoyer</button></div></div>`;
+}
+async function sendMsg(id) {
+  const t = $("#msg").value.trim(); if (!t) return;
+  fail((await sb.from("messages").insert({match_id: id, user_id: myId, body: t.slice(0, 500)})).error);
+  $("#msg").value = ""; await refreshChat(id); $("#msg")?.focus();
+}
+async function delMsg(mid, id) {
+  if (!confirm("Supprimer ce message ?")) return;
+  fail((await sb.from("messages").delete().eq("id", id)).error); refreshChat(mid);
+}
+async function refreshChat(id) {
+  const box = document.querySelector(".chat-list");
+  if (!box || !location.hash.includes(id)) return clearInterval(window.chatTimer);
+  const {data} = await sb.from("messages").select("*").eq("match_id", id).order("created_at");
+  if (!data) return;
+  db.messages = [...(db.messages || []).filter(x => x.match_id !== id), ...data];
+  const m = getM(id), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = chatItems(m, isManager(m)); if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+// ===== Anniversaires =====
+const isBirthday = (u, date) => u.birthday && u.birthday.slice(5) === date.slice(5);
+function birthdayHtml(m) {
+  const b = people(m).filter(u => isBirthday(u, m.date));
+  return b.length ? `<div class="card bday">🎂 <b>Joyeux anniversaire ${b.map(u => esc(u.name)).join(" et ")} !</b> Le jour du match en plus 🥳</div>` : "";
 }
 
 // ===== Votes fun après le match =====
@@ -848,6 +924,11 @@ function profile() {
     <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
       ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div>
     ${u.number ? `<p style="margin-top:10px"><button class="small ghost" onclick="numPickOpen=false;profile()">Garder le n°${u.number}</button></p>` : ""}`}</div>
+    <div class="card"><h2>🎨 Préférences</h2>
+      <div class="row"><label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${isLight() ? "checked" : ""} onchange="setLight(this.checked)">☀️ Mode clair (plus lisible en plein soleil)</label></div>
+      <label style="margin-top:12px;display:block">🎂 Mon anniversaire (facultatif, seuls le jour et le mois sont affichés)</label>
+      <div class="row"><input id="bd" type="date" value="${u.birthday || ""}" style="width:auto;margin:0"><button class="small" onclick="saveBirthday()">Enregistrer</button>
+      ${u.birthday ? `<button class="small ghost" onclick="$('#bd').value='';saveBirthday()">Retirer</button>` : ""}</div></div>
     <div class="card"><h2>🤝 Mes affinités</h2>
       <p class="mut">Facultatif, jusqu'à 3 par liste. Les équipes auto essaieront d'en tenir compte (sans garantie : les postes passent avant).</p>
       <h3>💚 J'aime jouer avec</h3><div>${affChips(u, "friends")}</div>
@@ -913,6 +994,11 @@ async function toggleAff(key, id) {
   const u = me(), cur = u[key] || [];
   u[key] = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(0, 3);
   fail((await sb.from("profiles").update({[key]: u[key]}).eq("id", myId)).error); profile();
+}
+async function saveBirthday() {
+  const v = $("#bd").value || null;
+  fail((await sb.from("profiles").update({birthday: v}).eq("id", myId)).error);
+  me().birthday = v; profile();
 }
 let numPickOpen = false;
 async function setNumber(n) {

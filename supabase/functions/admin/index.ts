@@ -12,6 +12,7 @@ Deno.serve(async (req) => {
   if (!user) return json({ error: "non connecté" }, 401);
   const body = await req.json().catch(() => ({}));
   if (body.action === "delete_self") return removeMember(user.id, null);
+  if (body.action === "claim_guest") return claimGuest(user.id, body.guest_id);
 
   const { data: me } = await db.from("profiles").select("is_admin").eq("id", user.id).single();
   if (!me?.is_admin) return json({ error: "réservé aux administrateurs" }, 403);
@@ -49,4 +50,24 @@ async function removeMember(target: string, heir: string | null) {
   // la suppression du compte efface aussi son profil, ses inscriptions, ses invités, ses votes et ses abonnements
   const { error } = await db.auth.admin.deleteUser(target);
   return error ? json({ error: error.message }, 500) : json({ ok: true });
+}
+
+// Un invité crée son compte : il récupère ses matchs joués en tant qu'invité (même prénom)
+async function claimGuest(uid: string, guestId: string) {
+  const { data: g } = await db.from("guests").select("name").eq("id", guestId).single();
+  if (!g) return json({ ok: true, claimed: 0 });
+  const { data: gs } = await db.from("guests").select("id, match_id, pos").ilike("name", g.name);
+  let n = 0;
+  for (const x of gs || []) {
+    const { data: m } = await db.from("matches").select("id, slots, quick, present").eq("id", x.match_id).single();
+    if (!m) continue;
+    const patch: Record<string, unknown> = { slots: (m.slots || []).map((s: string) => (s === x.id ? uid : s)) };
+    if (m.quick) patch.present = [...new Set([...(m.present || []), uid])];
+    await db.from("matches").update(patch).eq("id", m.id);
+    if (!m.quick) await db.from("wishes").upsert({ match_id: m.id, user_id: uid, dispo: true, pos: x.pos || "" });
+    await db.from("votes").update({ target: uid }).eq("target", x.id);
+    await db.from("guests").delete().eq("id", x.id);
+    n++;
+  }
+  return json({ ok: true, claimed: n });
 }
