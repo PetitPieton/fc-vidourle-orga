@@ -229,7 +229,7 @@ function team() {
     <table><tr><th>Joueur</th><th>Poste</th><th>Secondaires</th><th>Matchs joués</th>${nm ? `<th>Prochain match</th>` : ""}</tr>
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
-      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}${isBirthday(u, today()) ? ' <span title="Anniversaire aujourd\'hui !">🎂</span>' : ""}</div></td><td><span class="tag main">${u.main}</span></td>
+      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td class="mut">${played(u.id)} match(s)</td>
       ${nm ? `<td>${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut " + w.pos : "") : '<span class="mut">pas inscrit</span>'}</td>` : ""}</tr>`;
     }).join("")}</table>
@@ -410,7 +410,6 @@ function compo(id) {
         <button class="small ghost danger" onclick="dropOut('${id}')">❌ Je ne peux plus venir</button></div>` : ""}`
       : `<div class="row"><b>Tu n'es pas inscrit à ce match.</b><button class="small" onclick="askJoin('${id}')">🙋 Rejoindre</button></div>`}</div>`}
     <div class="grid2">${pitchHtml(m, L, "A", edit)}${pitchHtml(m, L, "B", edit)}</div>
-    ${birthdayHtml(m)}
     ${votesHtml(m)}
     ${chatHtml(m, mgr)}
     ${bibsHtml(m, mgr)}
@@ -653,12 +652,6 @@ async function refreshChat(id) {
   box.innerHTML = chatItems(m, isManager(m)); if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
-// ===== Anniversaires =====
-const isBirthday = (u, date) => u.birthday && u.birthday.slice(5) === date.slice(5);
-function birthdayHtml(m) {
-  const b = people(m).filter(u => isBirthday(u, m.date));
-  return b.length ? `<div class="card bday">🎂 <b>Joyeux anniversaire ${b.map(u => esc(u.name)).join(" et ")} !</b> Le jour du match en plus 🥳</div>` : "";
-}
 
 // ===== Votes fun après le match =====
 const VOTE_CATS = {geste: "🎩 Geste du match", parade: "🧤 Parade de la soirée", fun: "😂 Moment le plus drôle", combat: "🦁 Le guerrier du soir"};
@@ -926,9 +919,7 @@ function profile() {
     ${u.number ? `<p style="margin-top:10px"><button class="small ghost" onclick="numPickOpen=false;profile()">Garder le n°${u.number}</button></p>` : ""}`}</div>
     <div class="card"><h2>🎨 Préférences</h2>
       <div class="row"><label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${isLight() ? "checked" : ""} onchange="setLight(this.checked)">☀️ Mode clair (plus lisible en plein soleil)</label></div>
-      <label style="margin-top:12px;display:block">🎂 Mon anniversaire (facultatif, seuls le jour et le mois sont affichés)</label>
-      <div class="row"><input id="bd" type="date" value="${u.birthday || ""}" style="width:auto;margin:0"><button class="small" onclick="saveBirthday()">Enregistrer</button>
-      ${u.birthday ? `<button class="small ghost" onclick="$('#bd').value='';saveBirthday()">Retirer</button>` : ""}</div></div>
+</div>
     <div class="card"><h2>🤝 Mes affinités</h2>
       <p class="mut">Facultatif, jusqu'à 3 par liste. Les équipes auto essaieront d'en tenir compte (sans garantie : les postes passent avant).</p>
       <h3>💚 J'aime jouer avec</h3><div>${affChips(u, "friends")}</div>
@@ -994,11 +985,6 @@ async function toggleAff(key, id) {
   const u = me(), cur = u[key] || [];
   u[key] = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(0, 3);
   fail((await sb.from("profiles").update({[key]: u[key]}).eq("id", myId)).error); profile();
-}
-async function saveBirthday() {
-  const v = $("#bd").value || null;
-  fail((await sb.from("profiles").update({birthday: v}).eq("id", myId)).error);
-  me().birthday = v; profile();
 }
 let numPickOpen = false;
 async function setNumber(n) {

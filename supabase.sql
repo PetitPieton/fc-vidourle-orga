@@ -304,3 +304,6 @@ grant select, insert, delete on messages to authenticated;
 
 alter table profiles add column if not exists birthday date;
 grant update (birthday) on profiles to authenticated;
+
+-- Mise à jour : anniversaires retirés
+alter table profiles drop column if exists birthday;

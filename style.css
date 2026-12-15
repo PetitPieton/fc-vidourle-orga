@@ -219,7 +219,6 @@ details.newmatch summary .mut{transition:transform .2s;font-size:20px}
 .msg .bubble .mut{font-size:11px}
 .msg .del{float:right;margin-left:8px;text-decoration:none;font-size:12px}
 .chat-input{flex-wrap:nowrap}.chat-input input{margin:0}
-.bday{background:linear-gradient(135deg,rgba(255,197,71,.25),rgba(255,138,61,.2));font-size:17px}
 .invite-banner{border-color:var(--acc);font-size:16px}
 /* ===== Mode clair ===== */
 body.light{--in:#fff7ee;--bg:#fbf1e4;--card:#fff3e6;--card2:#fffaf4;--line:#ecc9a6;--txt:#3a1a10;--mut:#8a5a3c;--acc2:#e09a00;--acc-d:#d4541c;--bad:#d93a2e;--ok:#2e9a44;
