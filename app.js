@@ -56,8 +56,8 @@ async function render() {
     ? [["team","Équipe","👥"],["next","Prochain","⚽"],["compos","Matchs","📅"],["photos","Photos","📸"],["profile","Profil","🙂"]]
         .map(([k, l, i]) => `<a href="#${k}" role="button" class="${view===k || (k==="compos" && ["compo","history","quick"].includes(view)) || (k==="team" && view==="player") || (k==="photos" && view==="album") || (k==="profile" && view==="about") ? "on" : ""}"><span class="ni">${i}</span><span>${l}</span></a>`).join("") + `<a href="#" role="button" class="out" onclick="logout();return false">Déconnexion</a>`
     : `<a href="#login" role="button">Se connecter</a>`;
-  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about, history: teamHistory};
-  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about","history"];
+  const views = {home, quiz, result, signup, login, team, next, compos, compo, profile, player, photos, album, about, history: teamHistory, recap};
+  const needAuth = ["team","next","compos","compo","profile","player","photos","album","about","history","recap"];
   let v = views[view] ? view : (u ? "team" : "home");
   if (needAuth.includes(v) && !u) v = "home";
   if (u && ["home","login","signup"].includes(v)) v = "team";
@@ -229,7 +229,7 @@ function team() {
     <table><tr><th>Joueur</th><th>Poste</th><th>Secondaires</th><th>Matchs joués</th>${nm ? `<th>Prochain match</th>` : ""}</tr>
     ${db.users.map(u => {
       const w = nm?.wishes?.[u.id];
-      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}</div></td><td><span class="tag main">${u.main}</span></td>
+      return `<tr style="cursor:pointer" onclick="go('player','${u.id}')"><td><div class="who">${avHtml(u)}<b>${esc(u.name)}</b>${u.number ? `<span class="num">${u.number}</span>` : ""}${u.is_admin ? ' <span title="Administrateur">🛡️</span>' : ""}${paused(u) ? ` <span class="tag" title="En pause jusqu'au ${fmtDate(u.pause_until)}">🩹 en pause</span>` : ""}</div></td><td><span class="tag main">${u.main}</span></td>
       <td>${u.secondary.map(s => `<span class="tag sec">${s}</span>`).join("")}</td><td class="mut">${played(u.id)} match(s)</td>
       ${nm ? `<td>${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut " + w.pos : "") : '<span class="mut">pas inscrit</span>'}</td>` : ""}</tr>`;
     }).join("")}</table>
@@ -676,6 +676,16 @@ async function vote(mid, cat, target) {
 }
 
 // ===== Statistiques perso =====
+// avec qui on a le plus joué (même équipe / en face), membres seulement
+function mates(id, ms) {
+  const w = {}, v = {};
+  ms.forEach(m => { const L = layout(m), i = m.slots.indexOf(id); if (i < 0 || !L[i]) return;
+    m.slots.forEach((s, j) => { if (!s || s === id || !L[j] || !db.users.some(u => u.id === s)) return;
+      const o = L[j][3] === L[i][3] ? w : v; o[s] = (o[s] || 0) + 1; }); });
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return {with: top(w), vs: top(v)};
+}
+const matesTags = l => l.map(([t, n]) => `<span class="tag">${avHtml(person(t))} ${nameOf(t)} · <b>${n}</b></span>`).join("");
 function statsHtml(id) {
   const past = db.matches.filter(m => !m.cancelled && m.date < today()).sort((a, b) => a.date.localeCompare(b.date));
   const was = past.map(m => joined({id}, m));
@@ -701,7 +711,39 @@ function statsHtml(id) {
       : '<p class="mut">Pas encore de match joué.</p>'}
     <h3 style="margin-top:18px">Trophées des votes</h3>${Object.keys(troph).length
       ? Object.entries(troph).map(([k, n]) => `<span class="tag sec">${VOTE_CATS[k]} × ${n}</span>`).join("")
-      : '<p class="mut">Aucun pour l\'instant.</p>'}</div>`;
+      : '<p class="mut">Aucun pour l\'instant.</p>'}
+    ${(() => { const mt = mates(id, past); return mt.with.length || mt.vs.length ? `<h3 style="margin-top:18px">🤝 Joue le plus avec</h3>${matesTags(mt.with) || '<span class="mut">—</span>'}
+      <h3 style="margin-top:14px">⚔️ Joue le plus contre</h3>${matesTags(mt.vs) || '<span class="mut">—</span>'}` : ""; })()}
+    <div style="margin-top:18px"><button class="small" onclick="go('recap','${id}')">🎬 Rétrospective de la saison</button></div></div>`;
+}
+
+// ===== Rétrospective de la saison (façon "bilan de l'année") =====
+function recap(id) {
+  id = id || myId; const u = person(id); if (!u) return go("team");
+  const y = seasonOf(today()), all = db.matches.filter(m => !m.cancelled && m.date <= today() && seasonOf(m.date) === y).sort((a, b) => a.date.localeCompare(b.date));
+  const mine = all.filter(m => joined({id}, m)), mt = mates(id, mine), mine1 = id === myId;
+  const pos = {}; mine.forEach(m => { const L = layout(m), i = m.slots.indexOf(id); if (i >= 0 && L[i]) pos[L[i][0]] = (pos[L[i][0]] || 0) + 1; });
+  const fav = Object.entries(pos).sort((a, b) => b[1] - a[1])[0];
+  let best = 0, run = 0; all.forEach(m => { run = joined({id}, m) ? run + 1 : 0; best = Math.max(best, run); });
+  const troph = {}; mine.forEach(m => { for (const k of Object.keys(VOTE_CATS)) {
+    const c = {}; votesOf(m).filter(v => v.category === k).forEach(v => c[v.target] = (c[v.target] || 0) + 1);
+    const mx = Math.max(0, ...Object.values(c)); if (mx && c[id] === mx) troph[k] = (troph[k] || 0) + 1; } });
+  const goals = mine.reduce((a, m) => a + people(m).length, 0);
+  const tu = mine1 ? "Tu as" : esc(u.name) + " a";
+  const slide = (big, txt, cls = "") => `<div class="card recap ${cls}"><div class="bigtxt">${big}</div><p>${txt}</p></div>`;
+  $("#app").innerHTML = `<p><a href="#${mine1 ? "profile" : "player/" + id}">← Retour</a></p>
+    <div class="card hero recap-hero">${avHtml(u, "big")}<h1>La saison <em>${y}-${y + 1}</em></h1><p class="mut">de ${esc(u.name)}</p></div>` +
+    (!mine.length ? '<div class="card"><p class="mut">Pas encore de match joué cette saison. Rendez-vous sur le terrain ! ⚽</p></div>' :
+    slide(mine.length, `${tu} joué <b>${mine.length} match${mine.length > 1 ? "s" : ""}</b> sur ${all.length} cette saison${all.length ? ` (${Math.round(mine.length / all.length * 100)}%)` : ""}.`) +
+    slide("📅", `Premier match le <b>${fmtDate(mine[0].date)}</b>${mine.length > 1 ? `, dernier le <b>${fmtDate(mine[mine.length - 1].date)}</b>` : ""}`) +
+    (best > 1 ? slide("🔥 " + best, `matchs d'affilée : ${mine1 ? "ta" : "sa"} <b>meilleure série</b> de la saison.`) : "") +
+    (fav ? slide(fav[0], `${mine1 ? "Ton" : "Son"} poste le plus joué : <b>${POS[fav[0]]}</b> (${fav[1]} fois).`) : "") +
+    (mt.with.length ? slide("🤝", `${mine1 ? "Tes" : "Ses"} coéquipiers les plus fréquents<br>${matesTags(mt.with)}`) : "") +
+    (mt.vs.length ? slide("⚔️", `${mine1 ? "Tes" : "Ses"} adversaires les plus fréquents<br>${matesTags(mt.vs)}`) : "") +
+    slide("👥 " + goals, `joueurs croisés sur le terrain au total (en comptant chaque match).`) +
+    (Object.keys(troph).length ? slide("🏆", `Trophées des votes<br>${Object.entries(troph).map(([k, n]) => `<span class="tag sec">${VOTE_CATS[k]} × ${n}</span>`).join("")}`) : "") +
+    `<div class="card recap"><div class="bigtxt">💛</div><p>Merci pour cette saison${mine1 ? "" : ", " + esc(u.name)} !</p>
+      <button class="small wa" onclick="shareText('🎬 Ma saison au FC Vidourle : ${mine.length} match(s)${fav ? ", surtout " + POS[fav[0]] : ""}${best > 1 ? ", meilleure série " + best : ""} ⚽', SITE)">💬 Partager</button></div>`);
 }
 
 // ===== Galerie photos (Supabase Storage, dossier par match) =====
@@ -917,6 +959,11 @@ function profile() {
     <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
       ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div>
     ${u.number ? `<p style="margin-top:10px"><button class="small ghost" onclick="numPickOpen=false;profile()">Garder le n°${u.number}</button></p>` : ""}`}</div>
+    <div class="card"><h2>🩹 Pause / blessure</h2>
+      ${paused(u) ? `<p><b>Tu es en pause jusqu'au ${fmtDate(u.pause_until)}.</b> Tu ne reçois pas les notifications de nouveaux matchs.</p>
+        <button class="small" onclick="setPause(0)">💪 Je suis de retour !</button>`
+      : `<p class="mut">Blessé, en vacances, débordé ? Mets-toi en pause : plus de notifications de nouveaux matchs pendant ce temps, et l'équipe saura pourquoi tu n'es pas là.</p>
+        <div class="row">${[[7, "1 semaine"], [14, "2 semaines"], [30, "1 mois"], [60, "2 mois"]].map(([d, l]) => `<button class="small ghost" onclick="setPause(${d})">${l}</button>`).join("")}</div>`}</div>
     <div class="card"><h2>🎨 Préférences</h2>
       <div class="row"><label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${isLight() ? "checked" : ""} onchange="setLight(this.checked)">☀️ Mode clair (plus lisible en plein soleil)</label></div>
 </div>
@@ -938,6 +985,7 @@ function player(id) {
   if (u.id === myId) return go("profile");
   const nm = nextMatch(), w = nm?.wishes?.[id];
   $("#app").innerHTML = `<p><a href="#team">← Retour à l'équipe</a></p>
+    ${paused(u) ? `<div class="card">🩹 <b>${esc(u.name)} est en pause</b> jusqu'au ${fmtDate(u.pause_until)}. Reviens vite ! 💪</div>` : ""}
     <div class="card"><div class="prof-head">${avHtml(u, "big")}
       <div><h1 style="margin:0">${esc(u.name)} ${u.number ? `<span class="num" style="font-size:22px;height:36px;min-width:36px">${u.number}</span>` : ""}</h1>
       <p class="mut" style="margin:4px 0 0">${played(id)} match(s) joué(s)${nm ? ` · Prochain match : ${w?.dispo ? "✅ inscrit" + (w.pos ? ", veut jouer " + POS[w.pos] : "") : "pas inscrit"}` : ""}</p></div></div>
@@ -985,6 +1033,12 @@ async function toggleAff(key, id) {
   const u = me(), cur = u[key] || [];
   u[key] = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id].slice(0, 3);
   fail((await sb.from("profiles").update({[key]: u[key]}).eq("id", myId)).error); profile();
+}
+const paused = u => u?.pause_until && u.pause_until >= today();
+async function setPause(days) {
+  const v = days ? new Date(Date.now() + days * 864e5).toLocaleDateString("sv-SE") : null;
+  fail((await sb.from("profiles").update({pause_until: v}).eq("id", myId)).error);
+  me().pause_until = v; profile();
 }
 let numPickOpen = false;
 async function setNumber(n) {

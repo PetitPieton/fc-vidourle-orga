@@ -307,3 +307,9 @@ grant update (birthday) on profiles to authenticated;
 
 -- Mise à jour : anniversaires retirés
 alter table profiles drop column if exists birthday;
+
+-- =====================================================================
+-- Mise à jour : pause / blessure
+-- =====================================================================
+alter table profiles add column if not exists pause_until date;
+grant update (pause_until) on profiles to authenticated;

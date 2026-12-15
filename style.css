@@ -229,3 +229,9 @@ body.light h3,body.light a{color:#b86a00}
 body.light button:not(.chip):not(.ghost),body.light .btn{color:#3a1a10}
 body.light .slot .nm{color:#fff1e0}
 @media(max-width:700px){body.light .top{background:#fbf1e4}body.light nav{background:rgba(255,247,238,.97)}}
+/* ===== Rétrospective ===== */
+.recap{text-align:center;padding:30px 22px}
+.recap .bigtxt{font-family:"Baloo 2";font-size:54px;font-weight:800;line-height:1;background:linear-gradient(135deg,var(--acc2),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:8px}
+.recap p{font-size:18px;margin:0 0 6px}
+.recap .tag{font-size:15px;margin-top:8px}
+.recap-hero .av{margin:0 auto 12px}

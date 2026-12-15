@@ -25,7 +25,9 @@ async function send(userIds: string[], title: string, body: string, url = SITE) 
 async function matchInfo(id: string) {
   const { data: m } = await db.from("matches").select("*").eq("id", id).single();
   const { data: w } = await db.from("wishes").select("user_id").eq("match_id", id).eq("dispo", true);
-  const { data: users } = await db.from("profiles").select("id");
+  // les joueurs en pause (blessure, vacances) ne reçoivent pas les appels aux nouveaux matchs
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const { data: users } = await db.from("profiles").select("id").or(`pause_until.is.null,pause_until.lt.${day}`);
   const { count } = await db.from("guests").select("id", { count: "exact", head: true }).eq("match_id", id);
   const joined = m?.quick ? (m.present || []) : (w || []).map((x) => x.user_id);
   return { m, joined, all: (users || []).map((x) => x.id), guests: count || 0 };
