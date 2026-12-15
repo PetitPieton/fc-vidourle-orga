@@ -73,7 +73,7 @@ function welcomeHtml() {
       et chacun joue là où il prend du plaisir. Fini les messages à rallonge pour savoir qui vient !</p></div></div>
     <div class="feats">
       <div class="feat"><span class="ico">🎯</span><b>Ton poste</b><span class="mut">Un poste de prédilection et des postes secondaires pour varier les plaisirs.</span></div>
-      <div class="feat"><span class="ico">🙋</span><b>Les matchs</b><span class="mut">Inscris-toi, dis à quel poste tu veux jouer, ramène des invités.</span></div>
+      <div class="feat"><span class="ico">🙋</span><b>Les matchs</b><span class="mut">Inscris-toi, dis à quel poste tu veux jouer, ramène des invités. Ou fais un effectif rapide au bord du terrain.</span></div>
       <div class="feat"><span class="ico">🤝</span><b>Des équipes équilibrées</b><span class="mut">Les équipes se font toutes seules, en faisant tourner tout le monde.</span></div>
       <div class="feat"><span class="ico">🔔</span><b>Rien à oublier</b><span class="mut">Notifications, rappel la veille, ajout à l'agenda et partage WhatsApp.</span></div>
       <div class="feat"><span class="ico">📸</span><b>Les souvenirs</b><span class="mut">Photos des matchs, votes fun de la soirée et album de fin de saison.</span></div>
@@ -996,11 +996,15 @@ async function notifyTeams(id) {
 
 // ===== Guide de première connexion =====
 const GUIDE = [
-  ["👋", "Bienvenue dans l'équipe !", "Ton profil est prêt : ton poste, tes postes secondaires et ton style de jeu. Dans <b>Profil</b>, ajoute une photo et choisis ton numéro."],
-  ["⚽", "Rejoindre un match", "Dans <b>Matchs</b>, ouvre un match et appuie sur <b>Rejoindre</b>. Tu peux dire à quel poste tu veux jouer, ramener des invités, ou prévenir si tu es en retard."],
-  ["🤝", "Les équipes", "Dès qu'il y a au moins 10 joueurs, l'organisateur fait les équipes en un clic : elles font tourner les postes et répartissent les profils. Après le match, votez pour le geste de la soirée !"],
-  ["🔔", "Les notifications", "Pour être prévenu d'un nouveau match, du rappel la veille et des équipes prêtes.", "notif"],
-  ["📱", "L'appli sur ton téléphone", "Installe-la sur ton écran d'accueil pour l'ouvrir en un clic, comme une vraie appli.", "install"],
+  ["👋", "Bienvenue dans l'équipe !", "Ton profil est prêt : ton poste, tes postes secondaires et ton style de jeu. Dans <b>Profil</b>, ajoute une <b>photo</b>, choisis ton <b>numéro</b> et indique tes <b>affinités</b> : avec qui tu aimes jouer, et contre qui."],
+  ["⚽", "Rejoindre un match", "Dans <b>Matchs</b>, ouvre un match et appuie sur <b>Rejoindre</b>. Tu peux ramener des <b>invités</b>, dire à quel <b>poste</b> tu veux jouer, l'<b>ajouter à ton agenda</b> ou le <b>partager sur WhatsApp</b>."],
+  ["⏰", "Un imprévu ?", "Sur la page du match : <b>« Je serai en retard »</b> ou <b>« Je ne peux plus venir »</b>. L'organisateur est prévenu tout de suite. L'itinéraire vers le stade est aussi là, en un clic."],
+  ["📅", "Organiser un match", "En bas de <b>Matchs</b>, <b>« Créer mon match »</b> : date, heure, lieu, format, et 2 suppléants pour t'aider. Le format grandit tout seul si beaucoup de monde s'inscrit. Tu peux aussi l'<b>annuler</b> (pluie…) : tout le monde est prévenu."],
+  ["⚡", "Effectif rapide", "Un foot organisé hors de l'appli ? <b>Matchs → ⚡ Effectif rapide</b> : coche les présents, ajoute les invités et fais les équipes au bord du terrain. Toute l'équipe le voit."],
+  ["🤝", "Les équipes", "Dès 10 joueurs, <b>⚡ Équipes auto</b> : les postes tournent, les profils sont répartis, les affinités respectées et les mêmes équipes évitées. Chasubles, <b>📣 équipes prêtes</b> et <b>📜 historique</b> sont là aussi."],
+  ["🏆", "Après le match", "Votez pour le <b>geste du match</b> et les autres trophées, ajoutez vos <b>photos</b>, et retrouvez tes <b>statistiques</b> dans Profil et l'<b>album de la saison</b> dans Photos. Toujours sans note ni classement !"],
+  ["🔔", "Les notifications", "Nouveau match, rappel la veille, équipes prêtes, retard, match annulé… Active-les pour ne rien rater.", "notif"],
+  ["📱", "L'appli sur ton téléphone", "Installe-la sur ton écran d'accueil pour l'ouvrir en un clic, comme une vraie appli. Tu peux revoir ce guide dans <b>Profil → ℹ️ Infos</b>.", "install"],
 ];
 function showGuide(i = 0) {
   document.querySelector(".modal.guide")?.remove();
@@ -1016,9 +1020,9 @@ function showGuide(i = 0) {
     ${last ? "" : `<p style="margin:10px 0 0"><a href="#" class="mut" onclick="endGuide();return false">Passer le guide</a></p>`}</div>`;
   document.body.appendChild(d);
 }
-function endGuide() { localStorage.setItem("fcv_guide_" + myId, 1); document.querySelector(".modal.guide")?.remove(); }
+function endGuide() { localStorage.setItem("fcv_guide2_" + myId, 1); document.querySelector(".modal.guide")?.remove(); }
 function maybeGuide() {
-  if (myId && !localStorage.getItem("fcv_guide_" + myId)) { document.querySelector(".notif-banner")?.remove(); showGuide(0); return true; }
+  if (myId && !localStorage.getItem("fcv_guide2_" + myId)) { document.querySelector(".notif-banner")?.remove(); showGuide(0); return true; }
   return false;
 }
 
