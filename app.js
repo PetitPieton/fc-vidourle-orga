@@ -257,15 +257,16 @@ function compos() {
   const list = [...db.matches].sort((a, b) => b.date.localeCompare(a.date));
   const others = db.users.filter(u => u.id !== myId);
   const depSel = n => `<select id="dep${n}" style="width:auto"><option value="">Suppléant ${n}…</option>${others.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("")}</select>`;
-  $("#app").innerHTML = `<div class="card"><h1>⚽ Nouveau match</h1><div class="row">
+  $("#app").innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><div class="row"><button class="small" onclick="startQuick()">⚡ Effectif rapide</button><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
+      const n = people(m).length;
+      return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
+      <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} ${m.quick ? "présent(s)" : "inscrit(s)"}`}${m.quick ? '<br><span class="tag">⚡ Effectif rapide</span>' : ""}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>
+    <details class="card newmatch"><summary><span>➕ Créer mon match</span><span class="mut">▾</span></summary><div class="row" style="margin-top:14px">
     <input id="dt" type="date" value="${today()}" style="width:auto"><input id="tm" type="time" value="19:00" style="width:auto"><input id="pl" value="Stade Hubert Rouger, Calvisson (30)" placeholder="📍 Lieu" style="width:auto;flex:1"><input id="op" placeholder="Remarque (facultatif)" style="width:auto;flex:1">
     <select id="fm" style="width:auto">${Object.keys(FORMATIONS).map(f => `<option ${f === "7 contre 7" ? "selected" : ""}>${f}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0">Choisis 2 suppléants qui pourront aussi gérer le match si tu oublies :</p>
-    <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></div>
-    <div class="card"><div class="row" style="justify-content:space-between"><h1 style="margin:0">📅 Matchs</h1><div class="row"><button class="small" onclick="startQuick()">⚡ Effectif rapide</button><button class="small ghost" onclick="go('history')">📜 Historique des équipes</button></div></div><div style="height:12px"></div>${list.length ? `<table>${list.map(m => { slotsOf(m);
-      const n = people(m).length;
-      return `<tr style="cursor:pointer" onclick="go('compo','${m.id}')"><td><b>${fmtDate(m.date)}${m.time ? " · " + m.time.slice(0, 5) : ""}</b><br><span class="mut">${m.place ? "📍 " + esc(m.place) : esc(m.opp)}</span></td><td>${m.formation}</td>
-      <td>${m.cancelled ? '<span class="err">🚫 Annulé</span>' : `👥 ${n} ${m.quick ? "présent(s)" : "inscrit(s)"}`}${m.quick ? '<br><span class="tag">⚡ Effectif rapide</span>' : ""}</td><td>${joined(me(), m) ? "✅ J'y vais" : `<button class="small">Voir</button>`}</td></tr>`; }).join("")}</table>` : '<p class="mut">Aucun match.</p>'}</div>`;
+    <div class="row">${depSel(1)}${depSel(2)}<button onclick="newMatch()">Créer le match</button></div><p class="err" id="er"></p></details>`;
+
 }
 async function newMatch() {
   const f = $("#fm").value, d1 = $("#dep1").value, d2 = $("#dep2").value;

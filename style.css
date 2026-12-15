@@ -205,3 +205,7 @@ button.danger{border-color:var(--bad);color:var(--bad)}
 .chip{background:#2a140d;color:var(--txt);border:1.5px solid var(--line);box-shadow:none;padding:7px 14px;margin:3px;font-size:14px;font-weight:700}
 .chip.on{background:linear-gradient(135deg,var(--acc2),var(--acc));color:#3a1a10;border-color:transparent}
 .chip:hover{transform:none;box-shadow:none;border-color:var(--acc)}
+details.newmatch summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-family:"Baloo 2";font-size:22px;font-weight:800;color:var(--acc2)}
+details.newmatch summary::-webkit-details-marker{display:none}
+details.newmatch[open] summary .mut{transform:rotate(180deg)}
+details.newmatch summary .mut{transition:transform .2s;font-size:20px}
