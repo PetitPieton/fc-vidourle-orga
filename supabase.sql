@@ -313,3 +313,9 @@ alter table profiles drop column if exists birthday;
 -- =====================================================================
 alter table profiles add column if not exists pause_until date;
 grant update (pause_until) on profiles to authenticated;
+
+-- =====================================================================
+-- Mise à jour : maillot virtuel
+-- =====================================================================
+alter table profiles add column if not exists jersey jsonb;
+grant update (jersey) on profiles to authenticated;

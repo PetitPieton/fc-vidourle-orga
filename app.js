@@ -305,13 +305,38 @@ function footHtml(u) {
   const f = FOOT[u.traits?.["Pied fort"]];
   return f ? `<span class="ft ${f[0] === "G" ? "l" : f[0] === "D" ? "r" : "b"}" title="Pied fort : ${f[1]}">${f[0]}</span>` : "";
 }
+// ===== Maillot virtuel =====
+const JCOLORS = ["#ff8a3d", "#ffc547", "#d93a2e", "#2f7de1", "#1b2a6b", "#2e9a44", "#7b4fd6", "#ff6fae", "#ffffff", "#1a1a1a"];
+const JPATS = {uni: "Uni", rayures: "Rayures", cerceaux: "Cerceaux", moitie: "Moitié-moitié", bande: "Bande diagonale", col: "Manches et col"};
+const SHIRT = "M30 8 L42 4 Q50 13 58 4 L70 8 L95 25 L84 44 L74 37 L74 95 L26 95 L26 37 L16 44 L5 25 Z";
+let jid = 0;
+function jerseySvg(j, num, w = 54) {
+  const id = "j" + (++jid), c1 = j.c1 || "#ff8a3d", c2 = j.c2 || "#ffffff";
+  const pat = {
+    rayures: [20, 36, 52, 68].map(x => `<rect x="${x}" y="0" width="8" height="100" fill="${c2}"/>`).join(""),
+    cerceaux: [30, 50, 70].map(y => `<rect x="0" y="${y}" width="100" height="10" fill="${c2}"/>`).join(""),
+    moitie: `<rect x="50" y="0" width="50" height="100" fill="${c2}"/>`,
+    bande: `<polygon points="20,0 40,0 90,100 70,100" fill="${c2}"/>`,
+    col: `<polygon points="0,0 30,0 30,40 0,50" fill="${c2}"/><polygon points="70,0 100,0 100,50 70,40" fill="${c2}"/><path d="M40 3 Q50 16 60 3" stroke="${c2}" stroke-width="6" fill="none"/>`,
+  }[j.pat] || "";
+  const light = ["#ffffff", "#ffc547", "#ff6fae"].includes(c1) && !["moitie"].includes(j.pat);
+  const txt = light ? "#1a1a1a" : "#ffffff";
+  return `<svg viewBox="0 0 100 100" width="${w}" height="${w}" class="shirt"><defs><clipPath id="${id}"><path d="${SHIRT}"/></clipPath></defs>
+    <g clip-path="url(#${id})"><rect width="100" height="100" fill="${c1}"/>${pat}</g>
+    <path d="${SHIRT}" fill="none" stroke="#0007" stroke-width="2.5"/>
+    ${num ? `<text x="50" y="${j.name ? 64 : 70}" text-anchor="middle" font-family="Baloo 2,sans-serif" font-weight="800" font-size="${j.name ? 30 : 36}" fill="${txt}" stroke="#0006" stroke-width="1.5" paint-order="stroke">${num}</text>` : ""}
+    ${j.name ? `<text x="50" y="${num ? 84 : 66}" text-anchor="middle" font-family="Nunito,sans-serif" font-weight="800" font-size="12" fill="${txt}" stroke="#0006" stroke-width="1" paint-order="stroke">${esc(j.name.toUpperCase())}</text>` : ""}</svg>`;
+}
+const hasJersey = u => u?.jersey?.on;
+
 function pitchHtml(m, L, team, edit) {
   return `<div class="card"><h3 style="text-align:center">Équipe ${team}</h3><div class="pitch${L.length > 22 ? " dense" : ""}">${L.map(([pos, x, y, t], i) => {
     if (t !== team) return "";
     const u = person(m.slots[i]);
-    const inner = !u ? pos : `${u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>${footHtml(u)}${u.guest ? '<span class="gst">👋</span>' : ""}`;
-    return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (u.avatar ? " photo" : "") : ""}"
-      ${u?.avatar ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
+    const jr = hasJersey(u), ph = u?.avatar && !jr;
+    const inner = !u ? pos : `${jr ? jerseySvg(u.jersey, u.number, 46) : u.avatar ? "" : esc(u.name[0].toUpperCase())}${u.number && !jr ? `<span class="n">${u.number}</span>` : ""}<span class="p">${pos}</span>${footHtml(u)}${u.guest ? '<span class="gst">👋</span>' : ""}`;
+    return `<div class="slot" style="left:${x}%;top:${y}%"><div class="dot ${u ? "filled f" + fit(u, pos, m) + (ph ? " photo" : "") + (jr ? " jersey" : "") : ""}"
+      ${ph ? `style="background-image:url('${u.avatar}')"` : ""} ${edit ? `onclick="pick('${m.id}',${i})"` : 'style="cursor:default"'}>${inner}</div>
       <div class="nm">${u ? (gone(u, m) ? "❌ " : m.wishes?.[u.id]?.late ? "⏰ " : "") + esc(u.name) : "—"}</div></div>`;
   }).join("")}</div><div style="text-align:center;margin-top:10px">${teamTraits(m, team)}</div></div>`;
 }
@@ -965,6 +990,7 @@ function profile() {
     <div class="nums">${Array.from({length: 99}, (_, i) => i + 1).map(n => `<button class="${u.number === n ? "on" : rec.has(n) ? "rec" : ""}"
       ${taken.has(n) ? `disabled title="Pris par ${esc(taken.get(n))}"` : ""} onclick="setNumber(${n})">${n}</button>`).join("")}</div>
     ${u.number ? `<p style="margin-top:10px"><button class="small ghost" onclick="numPickOpen=false;profile()">Garder le n°${u.number}</button></p>` : ""}`}</div>
+    <div class="card"><h2>👕 Mon maillot</h2>${jerseyEditor(u)}</div>
     <div class="card"><h2>🩹 Pause / blessure</h2>
       ${paused(u) ? `<p><b>Tu es en pause jusqu'au ${fmtDate(u.pause_until)}.</b> Tu ne reçois pas les notifications de nouveaux matchs.</p>
         <button class="small" onclick="setPause(0)">💪 Je suis de retour !</button>`
@@ -1045,6 +1071,23 @@ async function setPause(days) {
   const v = days ? new Date(Date.now() + days * 864e5).toLocaleDateString("sv-SE") : null;
   fail((await sb.from("profiles").update({pause_until: v}).eq("id", myId)).error);
   me().pause_until = v; profile();
+}
+let jDraft = null;
+function jerseyEditor(u) {
+  const j = jDraft ||= {on: false, c1: "#ff8a3d", c2: "#ffffff", pat: "uni", name: "", ...(u.jersey || {})};
+  const sw = k => JCOLORS.map(c => `<button class="sw ${j[k] === c ? "on" : ""}" style="background:${c}" onclick="jDraft.${k}='${c}';profile()" aria-label="couleur"></button>`).join("");
+  return `<div class="jedit"><div class="jprev">${jerseySvg(j, u.number, 150)}</div><div style="flex:1;min-width:220px">
+    <label>Couleur principale</label><div class="sws">${sw("c1")}</div>
+    <label>Motif</label><select onchange="jDraft.pat=this.value;profile()">${Object.entries(JPATS).map(([k, v]) => `<option value="${k}" ${j.pat === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+    ${j.pat !== "uni" ? `<label>Couleur du motif</label><div class="sws">${sw("c2")}</div>` : ""}
+    <label>Nom au dos (facultatif)</label><input maxlength="10" value="${esc(j.name || "")}" placeholder="${esc(u.name)}" oninput="jDraft.name=this.value;document.querySelector('.jprev').innerHTML=jerseySvg(jDraft,me().number,150)">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" style="width:auto;margin:0" ${j.on ? "checked" : ""} onchange="jDraft.on=this.checked">Afficher mon maillot sur le terrain (à la place de ma photo)</label>
+    <button class="small" style="margin-top:10px" onclick="saveJersey()">Enregistrer le maillot</button>${u.number ? "" : '<p class="mut">Astuce : choisis un numéro plus haut, il s\'affichera sur le maillot.</p>'}</div></div>`;
+}
+async function saveJersey() {
+  const j = {...jDraft, name: (jDraft.name || "").trim().slice(0, 10)};
+  fail((await sb.from("profiles").update({jersey: j}).eq("id", myId)).error);
+  me().jersey = j; jDraft = null; profile();
 }
 let numPickOpen = false;
 async function setNumber(n) {

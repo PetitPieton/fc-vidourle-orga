@@ -237,3 +237,14 @@ body.light .slot .nm{color:#fff1e0}
 .recap-hero .av{margin:0 auto 12px}
 .slot .dot .ft{position:absolute;right:-10px;bottom:-4px;border-radius:6px;font-size:9px;font-weight:800;padding:0 3px;color:#fff;font-family:Nunito}
 .slot .dot .ft.l{background:#2f7de1}.slot .dot .ft.r{background:#d4541c}.slot .dot .ft.b{background:#7b4fd6}
+/* ===== Maillot ===== */
+.slot .dot.jersey{background:transparent!important;border-style:solid}
+.slot .dot.jersey .shirt{filter:drop-shadow(0 2px 3px #0008)}
+.pitch.dense .slot .dot.jersey .shirt{width:32px;height:32px}
+.jedit{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.jprev{background:radial-gradient(circle,#3c8f3c,#1f5a24);border-radius:20px;padding:16px;margin:auto}
+.sws{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.sw{width:32px;height:32px;padding:0;border-radius:50%;border:2px solid var(--line);box-shadow:none}
+.sw.on{outline:3px solid var(--acc2);outline-offset:2px}
+.sw:hover{transform:scale(1.1);box-shadow:none}
+@media(max-width:700px){.slot .dot.jersey .shirt{width:38px;height:38px}}
